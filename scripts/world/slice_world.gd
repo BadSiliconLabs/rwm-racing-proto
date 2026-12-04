@@ -15,6 +15,7 @@ var heights: PackedFloat32Array
 var water: PackedFloat32Array
 var surface: PackedByteArray
 var trees: PackedFloat32Array
+var crops: PackedFloat32Array      ## crop row segments: x0, z0, x1, z1, type (1 maize, 2 wheat, 3 soy)
 var half: float
 
 ## Set by TimeWeather; wind_at() reads these so the simulation stays a pure function of sim time.
@@ -37,6 +38,8 @@ func load_data() -> bool:
 	water = FileAccess.get_file_as_bytes(DIR + "water.bin").to_float32_array()
 	surface = FileAccess.get_file_as_bytes(DIR + "surface.bin")
 	trees = FileAccess.get_file_as_bytes(DIR + "trees.bin").to_float32_array()
+	if FileAccess.file_exists(DIR + "crops.bin"):
+		crops = FileAccess.get_file_as_bytes(DIR + "crops.bin").to_float32_array()
 	return heights.size() == grid * grid and surface.size() == surf_size * surf_size
 
 

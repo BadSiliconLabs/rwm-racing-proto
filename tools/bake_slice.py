@@ -25,6 +25,7 @@ Scale: distances 1:10, heights 1:VSCALE. Game X = east, game Z = south, origin =
 import argparse, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import network as net
+import farmland as farm
 import numpy as np
 import tifffile
 from PIL import Image, ImageDraw
@@ -53,23 +54,6 @@ SURFACES = {                # id: (name, rgb)
     9: ("track", (170, 158, 128)),       # dirt/gravel tracks
 }
 FIELD_TINTS = [(138, 132, 78), (120, 134, 70), (132, 116, 82), (148, 140, 92), (108, 126, 66), (126, 128, 74)]
-
-
-def make_parcels(rng):
-    """Irregular field parcels on a loose N-S grid: bands of random height, each band
-    split into strips of random width. Returns an int id per surface pixel."""
-    ids = np.zeros((S, S), dtype=np.int64)
-    y, band = 0, 0
-    xs = np.arange(S)
-    while y < S:
-        hgt = int(rng.integers(28, 90))
-        w = int(rng.integers(18, 60))
-        off = int(rng.integers(0, w))
-        strip = (xs + off) // w
-        ids[y:y + hgt, :] = band * 100000 + strip[None, :]
-        y += hgt
-        band += 1
-    return ids
 
 
 def lonlat_to_px(lon, lat):
@@ -216,15 +200,15 @@ def make_detail(rng):
     m = m / m.std() * 0.08 + _wrap_noise(rng, 6, 0.06)
     st = _pebbles(rng, 70, 3, 8, 0.25, gap=-9)
     tiles.append(np.where(st > -5, st, m))
-    # 4 field: ploughed furrows with clods
-    f = np.sin(xx / D * 2 * np.pi * 12) * 0.14 + _wrap_noise(rng, 1.5, 0.08) + _wrap_noise(rng, 8, 0.05)
-    tiles.append(f)
+    # 4 field: soil clods and crop litter (rows come from the colour map, per parcel)
+    tiles.append(_wrap_noise(rng, 1.5, 0.08) + _wrap_noise(rng, 5, 0.06) + fine(0.03))
     # 5/6 water beds: smooth river stones (seen through the water)
     w = _pebbles(rng, 160, 8, 18, 0.0, light=0.25, gap=-0.2)
     tiles.append(w)
     tiles.append(w * 0.8)
-    # 7 woods: leaf litter, blotchy and dark
-    tiles.append(_wrap_noise(rng, 3, 0.12) + _wrap_noise(rng, 1, 0.06) - 0.04)
+    # 7 woods / plantations: grassy understory with soft shade patches (not gravel)
+    gw = ndimage.gaussian_filter(rng.standard_normal((D, D)), (2.0, 0.5), mode="wrap")
+    tiles.append(gw / gw.std() * 0.09 + _wrap_noise(rng, 12, 0.07) + fine(0.03))
     # 8 town: square paving slabs (64 px = 1/4 tile) with grout
     slab = ((xx % 64 < 3) | (yy % 64 < 3)).astype(np.float32)
     jitter = np.kron(rng.uniform(-0.06, 0.06, (D // 64, D // 64)), np.ones((64, 64)))
@@ -304,7 +288,7 @@ def parse_osm(osm, args):
     return areas, water_polys, quarries, roads, tracks, waterways
 
 
-def land_cover(areas, parcels):
+def land_cover(areas):
     img = Image.new("L", (S, S), 4)   # unmapped plain land = farmland
     d = ImageDraw.Draw(img)
     for k in AREA_ORDER:
@@ -313,10 +297,7 @@ def land_cover(areas, parcels):
                 d.polygon(r, fill=k)
             for r in inner:
                 d.polygon(r, fill=4)
-    lc = np.array(img)
-    poplar = ((parcels * 2246822519 % 1000003) % 100 < 7) & (lc == 4)
-    lc[poplar] = 7
-    return lc
+    return np.array(img)
 
 
 def water_mask(water_polys, waterways):
@@ -332,7 +313,7 @@ def water_mask(water_polys, waterways):
     m = np.array(img) > 0
     # to the height grid: keep thin streams continuous (max over each 2x2 block)
     idx = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
-    return ndimage.maximum_filter(m, size=2)[np.ix_(idx, idx)]
+    return ndimage.maximum_filter(m, size=2)[np.ix_(idx, idx)], m
 
 
 def to_grid(mask_s):
@@ -364,8 +345,9 @@ def to_surface_res(grid):
     return ndimage.map_coordinates(grid, np.meshgrid(yy, yy, indexing="ij"), order=1, mode="nearest").astype(np.float32)
 
 
-def finish_maps(lc, h, level_ext, chains, parcels, rng):
-    """Surface ids and colour from the final heights, water and road ribbons."""
+def finish_maps(lc, h, level_ext, chains, farmland, rng):
+    """Surface ids and colour from the final heights, water, fields and road ribbons."""
+    ids, crop, pu, ditch_s = farmland
     defined = level_ext > -999
     _, (ir, ic) = ndimage.distance_transform_edt(~defined, return_indices=True)
     level_fill = level_ext[ir, ic]
@@ -376,15 +358,25 @@ def finish_maps(lc, h, level_ext, chains, parcels, rng):
     surf = lc.copy()
     surf[depth > 0.03] = 5
     surf[depth > 0.6] = 6
-    # colour: land cover first
     lut = np.array([COLORS[i] for i in range(len(COLORS))], dtype=np.float32)
-    col = lut[np.where(surf >= 5, np.where(surf == 9, 9, 2), surf)]
-    yy, xx = np.mgrid[0:S, 0:S]
-    tint = np.array(FIELD_TINTS, dtype=np.float32)[(parcels * 2654435761 % 1000003) % len(FIELD_TINTS)]
-    field = surf == 4
-    col[field] = tint[field]
-    vertical = (parcels * 40503 % 7) < 4
-    col[np.where(vertical, xx % 4 == 0, yy % 4 == 0) & field] *= 0.9
+    col = lut[np.where(np.isin(surf, (5, 6)), 2, surf)]      # under water: riverbed gravel
+    # fields: colour by crop, varied per parcel, with rows along the parcel
+    crop_lut = np.zeros((8, 3), np.float32)
+    for k, c in farm.CROP_COLORS.items():
+        crop_lut[k] = c
+    field = (crop > 0) & (crop < 6) & (surf < 5)
+    var = ((ids * 2654435761 % 1000003) % 21 - 10).astype(np.float32)
+    fc = crop_lut[crop] + var[..., None] * 1.2
+    col[field] = fc[field]
+    rows = (np.mod(pu, 1.6) < 0.45) & np.isin(crop, (1, 2, 3, 4)) & field
+    col[rows] *= 0.88
+    # poplar plantations: mown grass between the tree rows
+    plant = (crop == 6) & (surf == 7)
+    col[plant] = np.array([98, 128, 64], np.float32) + var[plant][..., None] * 1.5
+    col[plant & (np.mod(pu, 6.0) < 1.2)] *= 0.86
+    # fossi: damp dark green banks
+    ditch = ditch_s & (surf < 5)
+    col[ditch] = col[ditch] * 0.45 + np.array([70, 92, 52], np.float32) * 0.55
     # under water: wet riverbed stones, darker with depth (the water mesh adds the colour)
     wet = depth > 0.03
     bed = np.array([120, 116, 100], np.float32) * (1.0 - np.clip(depth, 0, 1.2)[..., None] * 0.35)
@@ -417,24 +409,28 @@ def finish_maps(lc, h, level_ext, chains, parcels, rng):
     return np.array(sd_img), np.array(img), depth
 
 
-def place_trees(surf, h_real, road_d, rng):
-    """kind 0 = poplar (plantation grid), 1 = broadleaf, 2 = shrub. Never on roads or in water."""
+def place_trees(surf, h_real, road_d, rng, poplars, crop, ditch_s):
+    """kind 0 = poplar (plantation rows), 1 = broadleaf, 2 = shrub. Never on roads, in water or ditches."""
     trees = []
+    keep_out = ditch_s | np.isin(surf, (1, 5, 6, 9))
+    for x, y in poplars:
+        xi, yi = int(x), int(y)
+        if keep_out[yi, xi] or road_d[min(N - 1, int(y / SPACING)), min(N - 1, int(x / SPACING))] < 6.0:
+            continue
+        trees.append((x - S / 2, y - S / 2, 0, rng.uniform(0.9, 1.15)))
     step = 7
     for y in range(3, S, step):
         for x in range(3, S, step):
             gy, gx = min(N - 1, int(y / SPACING)), min(N - 1, int(x / SPACING))
-            if road_d[gy, gx] < 6.0:
+            if road_d[gy, gx] < 6.0 or keep_out[y, x]:
                 continue
             s = surf[y, x]
-            if s == 7:
-                if h_real[gy, gx] < 150.0:
-                    trees.append((x - S / 2, y - S / 2, 0, rng.uniform(0.9, 1.15)))
-                elif rng.random() < 0.8:
+            if s == 7 and crop[y, x] != 6:
+                if rng.random() < 0.8:
                     trees.append((x - S / 2 + rng.uniform(-2.5, 2.5), y - S / 2 + rng.uniform(-2.5, 2.5), 1, rng.uniform(0.7, 1.3)))
             elif s == 3 and rng.random() < 0.035:
                 trees.append((x - S / 2 + rng.uniform(-3, 3), y - S / 2 + rng.uniform(-3, 3), 2, rng.uniform(0.6, 1.4)))
-            elif s == 0 and rng.random() < 0.004:
+            elif s in (0, 4) and rng.random() < 0.003:
                 trees.append((x - S / 2 + rng.uniform(-3, 3), y - S / 2 + rng.uniform(-3, 3), 1, rng.uniform(0.8, 1.3)))
     return np.array(trees, dtype=np.float32)
 
@@ -482,9 +478,8 @@ def main():
     print("DEM + OSM...")
     h_real = load_dem(args.dem)
     areas, water_polys, quarries, road_ways, track_ways, waterways = parse_osm(json.load(open(args.osm)), args)
-    parcels = make_parcels(rng)
-    lc = land_cover(areas, parcels)
-    wet = water_mask(water_polys, waterways)
+    lc = land_cover(areas)
+    wet, wet_s = water_mask(water_polys, waterways)
     shingle = to_grid(lc == 2)
     print(f"  roads {len(road_ways)} ways, tracks {len(track_ways)}, waterways {len(waterways)}")
 
@@ -555,6 +550,10 @@ def main():
                 w = 1.0 - j / 8.0
                 y[k] += delta * w * w * (3 - 2 * w)
     net.smooth_profiles(all_chains, node_h)
+    welded = 0
+    for _ in range(3):     # meeting points of 3+ pieces settle over a few passes
+        welded += net.weld_ends(all_chains, [clusters[g] for g in clusters if g in node_h])
+    print(f"  welded {welded} road joins outside junctions")
     junction_shapes, junc_json = [], []
     for g, centre in clusters.items():
         if g not in node_h:
@@ -585,9 +584,25 @@ def main():
             total += int((~span).sum())
     print(f"  ground above road surface: {bad} of {total} samples")
 
+    print("farmland: parcels, fossi, crops...")
+    sep_img = Image.fromarray(wet_s.astype(np.uint8), "L")
+    sd_ = ImageDraw.Draw(sep_img)
+    for c in all_chains:
+        if len(c["pts"]) >= 2:
+            sd_.line([tuple(p) for p in c["pts"]], fill=1, width=int(round(c["width"])) + 4, joint="curve")
+    separators = ndimage.binary_dilation(np.array(sep_img) > 0, iterations=1)
+    ids, crop, pu, pv, ptheta, pblocks, strip_key = farm.make_cadastre(lc, separators, rng)
+    lc = np.where(crop == 6, 7, lc).astype(np.uint8)            # poplar plantations
+    sidx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
+    road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
+    ditch_s = farm.fossi(ids, strip_key, lc, all_chains, road_clear, rng, S)
+    h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng)
+    rows = farm.crop_rows(ids, crop, ptheta, pblocks)
+    print(f"  parcels {len(np.unique(ids)) - 1}, ditch px {int(ditch_s.sum())}, crop rows {len(rows)}")
+
     print("surfaces, colour, trees...")
-    surf, col, depth = finish_maps(lc, h, level_ext, all_chains, parcels, rng)
-    trees = place_trees(surf, h_real, road_d, rng)
+    surf, col, depth = finish_maps(lc, h, level_ext, all_chains, (ids, crop, pu, ditch_s), rng)
+    trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s)
     pois = find_pois(surf, h, quarries)
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))
@@ -596,6 +611,9 @@ def main():
     Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
     Image.fromarray(make_detail(rng), "L").convert("RGB").save(os.path.join(args.out, "detail.png"), optimize=True)
     trees.tofile(os.path.join(args.out, "trees.bin"))
+    crop_out = rows.copy()
+    crop_out[:, 0:4] -= S / 2
+    crop_out.astype(np.float32).tofile(os.path.join(args.out, "crops.bin"))
     road_json = []
     for c in all_chains:
         flat = []

@@ -44,8 +44,48 @@ func _setup_list() -> void:
 		["13_ford", _feature("fd", -14, 0), _feature("fd", 0, 0), 11.0, [], 1.5, "cam_far"],
 		["14_junction", _junction(-22.0), _junction(0.0), 12.0, [], 1.5, "cam_far"],
 		["15_canal_quarry", rock + Vector3(-90, 0, 40), rock + Vector3(-10, 0, -20), 15.0, [], 1.5, "cam_far"],
+		["16_maize", _crop_spot(1, 0.0), _crop_spot(1, 40.0), 10.5, [], 1.6, "cam_far"],
+		["17_wheat", _crop_spot(2, 0.0), _crop_spot(2, 40.0), 17.0, [], 1.6, "cam_far"],
+		["18_poplars", _poplar_spot(-25.0), _poplar_spot(0.0), 9.5, [], 1.6, "cam_far"],
 		["09_garage", lm.workshop_zone.global_position, lm.workshop_zone.global_position + Vector3(1, 0, 0), 11.0, [], 1.0, "garage"],
 	]
+
+
+## Beside a crop row of the given type near the hamlet; `ahead` metres along the row.
+func _crop_spot(kind: int, ahead: float) -> Vector3:
+	var c: PackedFloat32Array = game.world.crops
+	var sp: Vector3 = game.landmarks.spawn.origin
+	var best := -1
+	var bd := INF
+	for i in range(0, c.size(), 5):
+		if int(c[i + 4]) != kind:
+			continue
+		var d := Vector2(c[i] - sp.x, c[i + 1] - sp.z).length()
+		if d > 120.0 and d < bd:
+			bd = d
+			best = i
+	if best < 0:
+		return sp
+	var p0 := Vector3(c[best], 0, c[best + 1])
+	var p1 := Vector3(c[best + 2], 0, c[best + 3])
+	var dir := (p1 - p0).normalized()
+	var side := Vector3(-dir.z, 0, dir.x)
+	return p0 - side * 6.0 + dir * (ahead - 15.0)
+
+
+func _poplar_spot(back: float) -> Vector3:
+	var t: PackedFloat32Array = game.world.trees
+	var sp: Vector3 = game.landmarks.spawn.origin
+	var best := Vector3.ZERO
+	var bd := INF
+	for i in range(0, t.size(), 4):
+		if int(t[i + 2]) != 0:
+			continue
+		var d := Vector2(t[i] - sp.x, t[i + 1] - sp.z).length()
+		if d > 150.0 and d < bd:
+			bd = d
+			best = Vector3(t[i], 0, t[i + 1])
+	return best + Vector3(back, 0, back * 0.6)
 
 
 var _roads_cache: Array = []

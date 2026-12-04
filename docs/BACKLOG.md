@@ -137,6 +137,11 @@ For reference, **Milestone 1** (the vertical slice) covers only:
       becomes a long curved viaduct.
 - [ ] Hills mapped as bare rock are drawn in the gravel colour; they need a rock material.
 - [ ] Roads pushed out of riverbeds can end up closer to fields or woods than in reality.
+- [ ] Crops are visual only: the car drives through the rows. Flattened tracks and a little drag
+      would feel better.
+- [ ] A few short steep spots (over 15%) remain at bridge ends, plus a handful of small (under 0.5 m)
+      height steps where several gravel tracks meet.
+- [ ] Ditches are carved on the 2 m height grid, so they read about 2–3 m wide rather than 1 m.
 - [ ] Upgrades are free at the workshop, because the economy is an open design question.
 - [ ] Only one timed-run route is stored at a time, with one ghost.
 - [ ] Wind doesn't yet move trees, dust or the camera; it only pushes the car.

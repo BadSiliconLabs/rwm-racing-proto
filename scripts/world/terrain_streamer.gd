@@ -11,6 +11,7 @@ extends Node3D
 @export var chunk_cells: int = 64          ## height cells per chunk side (64 * 2 m = 128 m)
 @export var visible_rings: int = 5         ## chunks around the anchor that are drawn
 @export var tree_rings: int = 3            ## chunks around the anchor that show trees
+@export var crop_rings: int = 1            ## chunks around the anchor that show crop rows
 @export var collision_rings: int = 1       ## chunks around each anchor that must have physics
 @export var prefetch_rings: int = 2        ## physics chunks built ahead of time, one per frame
 @export var max_tasks: int = 3             ## chunk builds running on worker threads at once
@@ -26,6 +27,8 @@ var _chunk_size: float
 var _visual := {}        # Vector2i -> {node, lod, trees}
 var _collision := {}     # Vector2i -> {body: StaticBody3D}
 var _tree_buckets := {}  # Vector2i -> PackedFloat32Array (x, z, kind, scale)
+var _crop_buckets := {}  # Vector2i -> PackedFloat32Array (x0, z0, x1, z1, type)
+var _crop_mat: StandardMaterial3D
 var _terrain_mat: ShaderMaterial
 var _water_mat: ShaderMaterial
 var _tree_meshes := {}   # kind -> Mesh
@@ -45,6 +48,11 @@ func setup(w: SliceWorld) -> void:
 	_make_materials()
 	_make_tree_meshes()
 	_bucket_trees()
+	_bucket_crops()
+	_crop_mat = StandardMaterial3D.new()
+	_crop_mat.vertex_color_use_as_albedo = true
+	_crop_mat.roughness = 1.0
+	_crop_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_trunk_shape = CylinderShape3D.new()
 	_trunk_shape.radius = 0.3
 	_trunk_shape.height = 4.0
@@ -55,7 +63,7 @@ func prime(pos: Vector3) -> void:
 	_update_center(pos, true)
 	for cc in _queue:
 		var ring: int = _wanted[cc]
-		_add_chunk(_compute_chunk(cc, _lod_for(ring), ring <= tree_rings))
+		_add_chunk(_compute_chunk(cc, _lod_for(ring), ring <= tree_rings, ring <= crop_rings))
 	_queue.clear()
 	_update_collision(true, pos)
 
@@ -84,7 +92,8 @@ func _process(_dt: float) -> void:
 		var ring: int = _wanted[cc]
 		var lod := _lod_for(ring)
 		var trees := ring <= tree_rings
-		var id := WorkerThreadPool.add_task(_build_task.bind(cc, lod, trees), false, "chunk")
+		var crops := ring <= crop_rings
+		var id := WorkerThreadPool.add_task(_build_task.bind(cc, lod, trees, crops), false, "chunk")
 		_tasks[id] = [cc, lod, trees]
 	# add a few finished chunks to the scene
 	_mutex.lock()
@@ -102,8 +111,8 @@ func _physics_process(_dt: float) -> void:
 		_update_collision(false, Vector3.ZERO)
 
 
-func _build_task(cc: Vector2i, lod: int, trees: bool) -> void:
-	var data := _compute_chunk(cc, lod, trees)
+func _build_task(cc: Vector2i, lod: int, trees: bool, crops: bool) -> void:
+	var data := _compute_chunk(cc, lod, trees, crops)
 	_mutex.lock()
 	_done.append(data)
 	_mutex.unlock()
@@ -148,12 +157,13 @@ func _update_center(pos: Vector3, force: bool) -> void:
 		var ring: int = _wanted[cc]
 		var lod := _lod_for(ring)
 		var trees := ring <= tree_rings
-		if not _visual.has(cc) or _visual[cc].lod != lod or _visual[cc].trees != trees:
+		var crops := ring <= crop_rings
+		if not _visual.has(cc) or _visual[cc].lod != lod or _visual[cc].trees != trees or _visual[cc].crops != crops:
 			_queue.append(cc)
 
 
 # --- background: pure data, no scene access ------------------------------------------
-func _compute_chunk(cc: Vector2i, step: int, with_trees: bool) -> Dictionary:
+func _compute_chunk(cc: Vector2i, step: int, with_trees: bool, with_crops := false) -> Dictionary:
 	var g := world.grid
 	var hts := world.heights
 	var wat := world.water
@@ -260,8 +270,9 @@ func _compute_chunk(cc: Vector2i, step: int, with_trees: bool) -> Dictionary:
 			var s := t[j + 3]
 			var yaw := fmod(x * 12.9898 + zz * 78.233, TAU)
 			tree_xf[kind].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, world.height_at(x, zz) - 0.2, zz)))
-	return {"cc": cc, "lod": step, "trees": with_trees, "verts": verts, "normals": normals, "idx": idx,
-			"wverts": wverts, "wcols": wcols, "tree_xf": tree_xf}
+	var crop_mesh := _crop_arrays(cc) if with_crops else []
+	return {"cc": cc, "lod": step, "trees": with_trees, "crops": with_crops, "verts": verts, "normals": normals, "idx": idx,
+			"wverts": wverts, "wcols": wcols, "tree_xf": tree_xf, "crop": crop_mesh}
 
 
 # --- main thread: make meshes from finished data ---------------------------------------
@@ -304,10 +315,24 @@ func _add_chunk(d: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		node.add_child(mmi)
+	var cm: Array = d.get("crop", [])
+	if not cm.is_empty():
+		var ca := []
+		ca.resize(Mesh.ARRAY_MAX)
+		ca[Mesh.ARRAY_VERTEX] = cm[0]
+		ca[Mesh.ARRAY_NORMAL] = cm[1]
+		ca[Mesh.ARRAY_COLOR] = cm[2]
+		var cmesh := ArrayMesh.new()
+		cmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca)
+		var cmi := MeshInstance3D.new()
+		cmi.mesh = cmesh
+		cmi.material_override = _crop_mat
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(cmi)
 	add_child(node)
 	if _visual.has(cc):
 		(_visual[cc].node as Node).queue_free()
-	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees}
+	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false)}
 
 
 # --- trees ---------------------------------------------------------------------------------
@@ -322,6 +347,83 @@ func _bucket_trees() -> void:
 	# packed arrays are values in GDScript: build them once, then store
 	for cc in tmp:
 		_tree_buckets[cc] = PackedFloat32Array(tmp[cc])
+
+
+# --- crops --------------------------------------------------------------------------------
+func _bucket_crops() -> void:
+	var tmp := {}
+	var c := world.crops
+	for i in range(0, c.size(), 5):
+		var cc := _chunk_of(Vector3((c[i] + c[i + 2]) * 0.5, 0, (c[i + 1] + c[i + 3]) * 0.5))
+		if not tmp.has(cc):
+			tmp[cc] = []
+		tmp[cc].append_array([c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4]])
+	for cc in tmp:
+		_crop_buckets[cc] = PackedFloat32Array(tmp[cc])
+
+
+## Crop rows as low ridges following the ground: maize tall and green, wheat
+## golden and dense, soy low and dark. Pure data (runs on worker threads).
+func _crop_arrays(cc: Vector2i) -> Array:
+	if not _crop_buckets.has(cc):
+		return []
+	var c: PackedFloat32Array = _crop_buckets[cc]
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	# type: [half width, height, base colour, top colour]
+	var spec := {
+		1: [0.42, 1.9, Color(0.24, 0.38, 0.14), Color(0.55, 0.62, 0.3)],
+		2: [0.62, 0.85, Color(0.55, 0.46, 0.22), Color(0.86, 0.75, 0.4)],
+		3: [0.55, 0.55, Color(0.18, 0.32, 0.12), Color(0.36, 0.5, 0.2)],
+	}
+	for i in range(0, c.size(), 5):
+		var t := int(c[i + 4])
+		if not spec.has(t):
+			continue
+		var sp: Array = spec[t]
+		var bw: float = sp[0]
+		var ht: float = sp[1]
+		var p0 := Vector2(c[i], c[i + 1])
+		var p1 := Vector2(c[i + 2], c[i + 3])
+		var length := p0.distance_to(p1)
+		if length < 0.5:
+			continue
+		var dir := (p1 - p0) / length
+		var side := Vector2(-dir.y, dir.x) * bw
+		var vary := 0.9 + 0.2 * fposmod(p0.x * 0.37 + p0.y * 0.73, 1.0)
+		var base_c: Color = (sp[2] as Color) * vary
+		var top_c: Color = (sp[3] as Color) * vary
+		# maize gets a jagged top (individual plants), others a smooth ridge
+		var pieces := maxi(1, int(ceil(length / (1.3 if t == 1 else 5.0))))
+		for k in pieces:
+			var a := p0.lerp(p1, float(k) / pieces)
+			var b := p0.lerp(p1, float(k + 1) / pieces)
+			var ya := world.height_at(a.x, a.y) - 0.05
+			var yb := world.height_at(b.x, b.y) - 0.05
+			var la := Vector3(a.x - side.x, ya, a.y - side.y)
+			var ra := Vector3(a.x + side.x, ya, a.y + side.y)
+			var ha := ht
+			var hb := ht
+			if t == 1:
+				ha = ht * (0.72 if k % 2 == 0 else 1.0)
+				hb = ht * (1.0 if k % 2 == 0 else 0.72)
+			var ta := Vector3(a.x, ya + ha, a.y)
+			var lb := Vector3(b.x - side.x, yb, b.y - side.y)
+			var rb := Vector3(b.x + side.x, yb, b.y + side.y)
+			var tb := Vector3(b.x, yb + hb, b.y)
+			var nl := (ta - la).cross(lb - la).normalized()
+			if nl.y < 0.0:
+				nl = -nl
+			var nr := (rb - ra).cross(ta - ra).normalized()
+			if nr.y < 0.0:
+				nr = -nr
+			verts.append_array([la, ta, tb, la, tb, lb, ra, rb, tb, ra, tb, ta])
+			norms.append_array([nl, nl, nl, nl, nl, nl, nr, nr, nr, nr, nr, nr])
+			cols.append_array([base_c, top_c, top_c, base_c, top_c, base_c, base_c, base_c, top_c, base_c, top_c, top_c])
+	if verts.is_empty():
+		return []
+	return [verts, norms, cols]
 
 
 # --- collision ------------------------------------------------------------------------------

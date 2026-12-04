@@ -88,7 +88,9 @@ func _find_spots() -> void:
 	for z in range(-1000, 1000, 6):
 		for x in range(-1000, 1000, 6):
 			var s := world.surface_at(x, z)
-			if s == Surfaces.DEEP_WATER:
+			# inside a real channel: deep water all around, not a tiny pocket
+			if s == Surfaces.DEEP_WATER and world.surface_at(x + 5, z) == s and world.surface_at(x - 5, z) == s \
+					and world.surface_at(x, z + 5) == s and world.surface_at(x, z - 5) == s:
 				var d := Vector2(x - hp.x, z - hp.z).length()
 				if d < best:
 					best = d

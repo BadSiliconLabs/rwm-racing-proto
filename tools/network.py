@@ -336,33 +336,111 @@ def road_profile(chain, crossings, terrain, level_ext, wet, shingle, spacing):
     chain["fords"] = fords
 
 
+def _soft_limits(y, lo, hi):
+    """Push the profile above `lo` / below `hi` with smooth bumps instead of a
+    hard clamp (a clamp turns a limit that switches on into a step)."""
+    if lo is not None:
+        d = np.where(np.isfinite(lo), np.maximum(lo - y, 0.0), 0.0)
+        if d.any():
+            bump = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(d, 11), 3.0, mode="nearest")
+            y = y + np.maximum(bump, d)
+    if hi is not None:
+        e = np.where(np.isfinite(hi), np.maximum(y - hi, 0.0), 0.0)
+        if e.any():
+            dip = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(e, 11), 3.0, mode="nearest")
+            y = y - np.maximum(dip, e)
+    return y
+
+
+def limit_grade(y, ds, max_grade=0.13, iterations=600, fixed=()):
+    """Real roads don't climb walls: relax neighbouring samples until no step
+    is steeper than `max_grade` (the terrain gets cut / filled to match)."""
+    y = y.copy()
+    lim = max_grade * np.maximum(ds, 0.5)
+    for _ in range(iterations):
+        dy = np.diff(y)
+        over = np.abs(dy) - lim
+        if over.max() <= 1e-3:
+            break
+        corr = np.where(over > 0, np.sign(dy) * over * 0.5, 0.0)
+        y[:-1] += corr
+        y[1:] -= corr
+        for idx, hv in fixed:
+            y[idx] = hv
+    return y
+
+
 def smooth_profiles(chains, node_h, passes=10, sigma=2.5):
     """Final pass: remove kinks from every road's height profile (they read as
-    jolts in the car) while keeping bridge decks above water, fords under it,
-    roads above nearby rivers, and junction heights."""
+    jolts in the car), keep grades drivable, and respect bridge decks above
+    water, fords under it, roads above nearby rivers, and junction heights."""
     for c in chains:
         y = np.asarray(c["y"], dtype=np.float64)
         lo, hi = c.get("lo"), c.get("hi")
         if len(y) < 5:
             continue
+        pts = c["pts"]
+        ds = np.hypot(*np.diff(pts, axis=0).T)
         ends = []
         for g, idx in ((c.get("start"), 0), (c.get("end"), len(y) - 1)):
             if g is not None and g in node_h:
                 ends.append((idx, node_h[g]))
         for _ in range(passes):
             y = ndimage.gaussian_filter1d(y, sigma, mode="nearest")
-            if lo is not None:
-                y = np.maximum(y, lo)
-            if hi is not None:
-                y = np.minimum(y, hi)
-            # junction ends meet the junction height, blended in over ~16 m
+            y = _soft_limits(y, lo, hi)
             for idx, hv in ends:
                 delta = hv - y[idx]
                 for j in range(min(9, len(y))):
                     k = idx + j if idx == 0 else idx - j
                     w = 1.0 - j / 9.0
                     y[k] += delta * w * w * (3 - 2 * w)
+        # grades: bridge decks stay put, everything else is relaxed to <= 13 %
+        fixed = list(ends)
+        for a, b in c.get("bridges", []):
+            fixed += [(k, y[k]) for k in range(a, min(b + 1, len(y)))]
+        y = limit_grade(y, ds, fixed=fixed)
         c["y"] = y
+
+
+def weld_ends(chains, junction_centres, radius=4.0, keep_clear=3.0):
+    """Road pieces that simply continue into each other (not at a junction)
+    must meet at the same height: average and blend each end over ~16 m."""
+    ends = []
+    for ci, c in enumerate(chains):
+        if len(c["y"]) < 2:
+            continue
+        for idx in (0, len(c["y"]) - 1):
+            p = c["pts"][idx]
+            if any(math.hypot(p[0] - j[0], p[1] - j[1]) < keep_clear for j in junction_centres):
+                continue
+            ends.append((ci, idx, p))
+    used = set()
+    welded = 0
+    for a in range(len(ends)):
+        if a in used:
+            continue
+        group = [a]
+        for b in range(a + 1, len(ends)):
+            if b in used:
+                continue
+            pa, pb = ends[a][2], ends[b][2]
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < radius:
+                group.append(b)
+        if len(group) < 2:
+            continue
+        used.update(group)
+        target = float(np.mean([chains[ends[g][0]]["y"][ends[g][1]] for g in group]))
+        for g in group:
+            ci, idx, _ = ends[g]
+            y = chains[ci]["y"]
+            delta = target - y[idx]
+            n = len(y)
+            for j in range(min(9, n)):
+                k = idx + j if idx == 0 else idx - j
+                w = 1.0 - j / 9.0
+                y[k] += delta * w * w * (3 - 2 * w)
+        welded += 1
+    return welded
 
 
 def reconcile_junctions(chains, junctions):

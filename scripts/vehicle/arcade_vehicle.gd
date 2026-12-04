@@ -322,7 +322,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var accel := t.acceleration * s_accel * condition.power_multiplier()
 		# deeper than the air intake: the engine struggles (no damage, just slow)
 		if water_depth > t.flood_depth:
-			accel *= 0.3
+			accel *= 0.55
 		if limp:
 			top = minf(top, t.limp_max_speed)
 			accel = minf(accel, t.limp_acceleration)

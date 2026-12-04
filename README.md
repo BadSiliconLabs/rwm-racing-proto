@@ -15,6 +15,8 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 |---|---|
 | ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/12_bridge_side.png) |
 | ![](screenshots/slice/13_ford.png) | ![](screenshots/slice/14_junctions_from_above.png) |
+| ![](screenshots/slice/16_maize.png) | ![](screenshots/slice/18_poplars.png) |
+| ![](screenshots/slice/17_wheat.png) | ![](screenshots/slice/19_fields_from_above.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
 **The world: 2 × 2 km built from real data**
@@ -43,6 +45,15 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
     patch so the markings stop cleanly.
   - **Surfaces, colours and trees come from the final geometry.** The shoreline is where the water
     meets the terrain, and nothing grows on roads.
+- **Farmland like the cadastre** (`tools/farmland.py`): fields are cut inside the blocks between
+  roads, tracks and water into long, irregular strips. Each block has its own orientation, and the
+  strips have staggered ends and wavy edges. Each parcel grows maize, wheat or soy (drawn as 3D
+  rows along the field), or is ploughed bare or meadow; about 7% are poplar plantations, with the
+  trees in rows on mown grass.
+- **Fossi:** drainage ditches along roughly a third of the long field edges and along most roads
+  through open country. They are carved into the ground and about two thirds hold a little water.
+- **Road joins are welded:** pieces that continue into each other meet at the same height. Hard
+  limits become smooth bumps rather than steps, and grades are capped at 13%.
 - **Local relief is softened.** Distances are 1:10 but heights 1:4, so slopes would otherwise
   be 2.5x too steep. The elevation model is also cleaned of buildings and canopy, with no
   high-frequency noise.
