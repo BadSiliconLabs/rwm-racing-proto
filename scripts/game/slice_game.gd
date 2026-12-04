@@ -13,6 +13,7 @@ const PIXEL_SHRINK := 3
 @onready var touch: TouchControls = $UI/TouchControls
 @onready var garage: GaragePanel = $UI/Garage
 @onready var credits: Label = $UI/Credits
+@onready var map_view: MapView = $UI/Map
 
 var world := SliceWorld.new()
 var time_weather: TimeWeather
@@ -23,6 +24,7 @@ var camera: ChaseCamera
 var radio: CarRadio
 var car: ArcadeVehicle
 var pixel_mode := true
+var free_cam: FreeCamera
 
 var _stopped_in_shop := 0.0
 var _shop_open_done := false
@@ -74,6 +76,14 @@ func _ready() -> void:
 	world_root.add_child(camera)
 	camera.bind(car)
 	camera.make_current()
+
+	free_cam = FreeCamera.new()
+	free_cam.name = "FreeCamera"
+	world_root.add_child(free_cam)
+	map_view.world = world
+	map_view.vehicle = car
+	map_view.landmarks = landmarks
+	map_view.runs = runs
 
 	dashboard.vehicle = car
 	dashboard.radio = radio
@@ -130,6 +140,28 @@ func _set_pixel_mode(on: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_pixel"):
 		_set_pixel_mode(not pixel_mode)
+	elif event.is_action_pressed("free_camera"):
+		toggle_free_camera()
+
+
+func toggle_free_camera() -> void:
+	var provider := car.get_node("LocalInput") as LocalInputProvider
+	if free_cam.active:
+		free_cam.exit()
+		camera.make_current()
+		camera.snap()
+		streamer.view_anchor = null
+		provider.enabled = true
+		touch.buttons_only = false
+		dashboard.visible = true
+		dashboard.lcd_message("CAMERA\nback to the car", 1.5)
+	else:
+		free_cam.enter(camera)
+		streamer.view_anchor = free_cam
+		provider.enabled = false
+		touch.buttons_only = true
+		dashboard.visible = false
+
 
 
 func _process(_dt: float) -> void:
@@ -139,6 +171,10 @@ func _process(_dt: float) -> void:
 		runs.flag_pressed()
 	if Input.is_action_just_pressed("radio") or touch.consume("radio"):
 		radio.next_station()
+	if touch.consume("map"):
+		map_view.toggle()
+	if touch.consume("cam"):
+		toggle_free_camera()
 
 
 func _physics_process(dt: float) -> void:

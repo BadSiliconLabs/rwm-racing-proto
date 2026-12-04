@@ -9,6 +9,8 @@ signal input_sampled(tick_input: VehicleInput)
 @export var vehicle: ArcadeVehicle
 @export var touch_controls: TouchControls
 var time_weather: TimeWeather
+## Off while the free camera is flying: the car gets no input (it rolls to a stop).
+var enabled := true
 var _was_night := false
 
 var current := VehicleInput.new()
@@ -18,6 +20,10 @@ func _physics_process(_dt: float) -> void:
 	if vehicle == null:
 		return
 	var i := current
+	if not enabled:
+		i.clear()
+		vehicle.input.copy_from(i)
+		return
 	i.throttle = Input.get_action_strength("accelerate")
 	i.brake = Input.get_action_strength("brake")
 	i.steer = Input.get_axis("steer_left", "steer_right")

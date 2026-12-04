@@ -16,7 +16,9 @@ var tilt_steering: bool = false
 const STICK_RANGE := 110.0
 const TILT_FULL_LOCK := 0.45   # fraction of g for full steering lock
 const HOLD_ROLES := ["gas", "brake", "drift"]
-const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset"]
+const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset", "map", "cam"]
+## While the free camera flies, only the top buttons react (drags go to the camera).
+var buttons_only := false
 
 var _taps := {}                # role -> pending tap
 var _touches := {}             # index -> {role, origin, pos}
@@ -64,9 +66,9 @@ func _layout() -> void:
 		"brake": {"c": gas + Vector2(-r_big - r_mid - 30.0 * u, 25.0 * u), "r": r_mid, "label": "BRAKE", "col": Color(0.9, 0.3, 0.25)},
 		"drift": {"c": gas + Vector2(-r_big * 0.4, -r_big - r_mid - 20.0 * u), "r": r_mid * 0.85, "label": "H-BRAKE", "col": Color(0.95, 0.75, 0.2)},
 	}
-	var labels := {"flag": "FLAG", "radio": "RADIO", "lights": "LIGHTS", "tilt": "TILT", "reset": "RESET"}
+	var labels := {"flag": "FLAG", "radio": "RADIO", "lights": "LIGHTS", "tilt": "TILT", "reset": "RESET", "map": "MAP", "cam": "CAM"}
 	var x := s.x - m - r_small
-	for role in ["reset", "tilt", "lights", "radio", "flag"]:
+	for role in ["reset", "tilt", "lights", "radio", "flag", "map", "cam"]:
 		_buttons[role] = {"c": Vector2(x, m + r_small), "r": r_small, "label": labels[role], "col": Color(0.75, 0.75, 0.75)}
 		x -= r_small * 2.0 + 14.0 * u
 	queue_redraw()
@@ -79,6 +81,8 @@ func _input(event: InputEvent) -> void:
 		var e := make_input_local(event) as InputEventScreenTouch
 		if e.pressed:
 			var role := _role_at(e.position)
+			if buttons_only and not role in TAP_ROLES:
+				return
 			if role == "":
 				role = "steer" if e.position.x < size.x * 0.5 else ""
 			if role == "tilt":
@@ -154,6 +158,8 @@ func _release_all() -> void:
 func _draw() -> void:
 	var font := get_theme_default_font()
 	for role in _buttons:
+		if buttons_only and not role in TAP_ROLES:
+			continue
 		var b: Dictionary = _buttons[role]
 		var pressed := false
 		for idx in _touches:
@@ -176,5 +182,5 @@ func _draw() -> void:
 		var c := Vector2(size.x * 0.25, size.y - 80.0)
 		draw_line(c - Vector2(STICK_RANGE, 0), c + Vector2(STICK_RANGE, 0), Color(1, 1, 1, 0.35), 6.0, true)
 		draw_circle(c + Vector2(steer * STICK_RANGE, 0), 22.0, Color(0.3, 0.6, 1.0, 0.8))
-	elif _touches.is_empty():
+	elif _touches.is_empty() and not buttons_only:
 		draw_string(font, Vector2(size.x * 0.06, size.y * 0.62), "drag here to steer", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.35))

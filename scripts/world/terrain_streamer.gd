@@ -14,6 +14,8 @@ extends Node3D
 
 var world: SliceWorld
 var anchors: Array[Node3D] = []
+## What the visual chunks follow (the active camera's subject); defaults to anchors[0].
+var view_anchor: Node3D
 
 var _chunks_per_side: int
 var _chunk_size: float
@@ -47,7 +49,7 @@ func prime(pos: Vector3) -> void:
 func _process(_dt: float) -> void:
 	if world == null or anchors.is_empty():
 		return
-	var a := anchors[0]
+	var a: Node3D = view_anchor if is_instance_valid(view_anchor) else anchors[0]
 	if is_instance_valid(a):
 		_update_center(a.global_position, false)
 	var t0 := Time.get_ticks_usec()

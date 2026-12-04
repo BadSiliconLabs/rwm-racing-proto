@@ -1,0 +1,120 @@
+## Paper-style map of the slice, drawn from the baked terrain colour texture.
+## Shows the car, the services in the hamlet, timed-run flags, and the strange
+## places once you have been near them (you discover them, the map doesn't).
+class_name MapView
+extends Control
+
+const DISCOVER_RADIUS := 180.0
+
+var world: SliceWorld
+var vehicle: ArcadeVehicle
+var landmarks: Landmarks
+var runs: RunManager
+var zoomed := false
+
+var _tex: Texture2D
+var _discovered := {}
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visible = false
+	_tex = load(SliceWorld.DIR + "color.png")
+
+
+func toggle() -> void:
+	visible = not visible
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("map"):
+		toggle()
+	elif visible and event.is_action_pressed("map_zoom"):
+		zoomed = not zoomed
+	elif visible and event is InputEventScreenTouch and event.pressed and event.double_tap:
+		zoomed = not zoomed
+
+
+func _process(_dt: float) -> void:
+	if vehicle == null or landmarks == null:
+		return
+	var p := vehicle.global_position
+	for key in ["monolith", "floating_rock"]:
+		var pos: Vector3 = landmarks.monolith_pos if key == "monolith" else landmarks.floating_rock_pos
+		if not _discovered.has(key) and Vector2(p.x - pos.x, p.z - pos.z).length() < DISCOVER_RADIUS:
+			_discovered[key] = true
+	if visible:
+		queue_redraw()
+
+
+## world (x, z) -> screen, for the current view rectangle
+func _to_screen(x: float, z: float, view: Rect2, dst: Rect2) -> Vector2:
+	var u := (x + world.half - view.position.x) / view.size.x
+	var v := (z + world.half - view.position.y) / view.size.y
+	return dst.position + Vector2(u, v) * dst.size
+
+
+func _draw() -> void:
+	if world == null:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
+	var side := minf(size.x, size.y) * 0.92
+	var dst := Rect2((size - Vector2(side, side)) * 0.5, Vector2(side, side))
+	var car := vehicle.global_position
+	var view := Rect2(0, 0, world.size, world.size)
+	if zoomed:
+		var span := world.size / 3.5
+		var c := Vector2(car.x + world.half, car.z + world.half)
+		var o := (c - Vector2(span, span) * 0.5).clamp(Vector2.ZERO, Vector2(world.size - span, world.size - span))
+		view = Rect2(o, Vector2(span, span))
+	# paper: cream border and a warm, faded print of the terrain
+	draw_rect(dst.grow(10), Color(0.93, 0.89, 0.78))
+	draw_texture_rect_region(_tex, dst, view, Color(1.0, 0.95, 0.82, 0.92))
+	draw_rect(dst, Color(0.35, 0.3, 0.22), false, 2.0)
+	var font := get_theme_default_font()
+	var ink := Color(0.22, 0.16, 0.1)
+	# hamlet services (only legible when zoomed in)
+	if zoomed:
+		_label(font, _to_screen(landmarks.fuel_zone.global_position.x, landmarks.fuel_zone.global_position.z, view, dst), "BENZINA", ink)
+		_label(font, _to_screen(landmarks.workshop_zone.global_position.x, landmarks.workshop_zone.global_position.z, view, dst), "OFFICINA", ink)
+	var hp := world.poi("hamlet")
+	_label(font, _to_screen(hp.x, hp.z, view, dst) + Vector2(0, -48 if zoomed else -22), landmarks.hamlet_name.to_upper(), ink, 16)
+	# places you've found, marked like a pencil note
+	if _discovered.has("monolith"):
+		_mark(font, _to_screen(landmarks.monolith_pos.x, landmarks.monolith_pos.z, view, dst), "?", Color(0.15, 0.2, 0.35))
+	if _discovered.has("floating_rock"):
+		_mark(font, _to_screen(landmarks.floating_rock_pos.x, landmarks.floating_rock_pos.z, view, dst), "?", Color(0.15, 0.2, 0.35))
+	# timed-run flags
+	if runs and runs.state != RunManager.State.NO_ROUTE:
+		_mark(font, _to_screen(runs._start.x, runs._start.z, view, dst), "S", Color(0.1, 0.5, 0.2))
+		if runs.state != RunManager.State.START_PLACED:
+			_mark(font, _to_screen(runs._finish.x, runs._finish.z, view, dst), "F", Color(0.5, 0.1, 0.1))
+	# the car: an arrow pointing where it faces
+	var cp := _to_screen(car.x, car.z, view, dst)
+	var f := -vehicle.global_basis.z
+	var dir := Vector2(f.x, f.z).normalized()
+	var perp := Vector2(-dir.y, dir.x)
+	var s := 12.0
+	draw_colored_polygon(PackedVector2Array([cp + dir * s, cp - dir * s * 0.7 + perp * s * 0.7, cp - dir * s * 0.3, cp - dir * s * 0.7 - perp * s * 0.7]), Color(0.85, 0.15, 0.1))
+	# legend
+	var hint := "M close   Z zoom" if not OS.has_feature("mobile") else "double-tap to zoom"
+	draw_string(font, dst.position + Vector2(0, -18), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.8))
+	var scale_m := 200.0
+	var px := scale_m / view.size.x * dst.size.x
+	var sb := dst.position + Vector2(dst.size.x - px - 12, dst.size.y - 14)
+	draw_line(sb, sb + Vector2(px, 0), ink, 3.0)
+	draw_string(font, sb + Vector2(0, -6), "%d m" % int(scale_m), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+
+
+func _label(font: Font, p: Vector2, text: String, col: Color, fs := 13) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_circle(p, 4.0, col)
+	draw_string_outline(font, p + Vector2(-w * 0.5, -8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.95, 0.92, 0.82))
+	draw_string(font, p + Vector2(-w * 0.5, -8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _mark(font: Font, p: Vector2, text: String, col: Color) -> void:
+	draw_arc(p, 11.0, 0, TAU, 20, col, 2.5)
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	draw_string(font, p + Vector2(-w * 0.5, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)

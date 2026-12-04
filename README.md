@@ -78,6 +78,10 @@ north-east wind that pushes the car, especially in the air.
 **Activities:** timed runs and ghost cars. Drop a START flag anywhere, then a FINISH flag; drive
 out of the start ring to begin. The best run is saved and replayed as a ghost.
 
+**Map and free camera:** a paper-style map shows your car, the petrol station and workshop, your
+run flags, and the strange places once you've been near them. The free camera flies anywhere
+while the car stands still.
+
 **Look:** low-poly, rendered at one third resolution, with a limited-palette dither shader
 (toggle with P).
 
@@ -92,6 +96,8 @@ out of the start ring to begin. The best run is saved and replayed as a ghost.
 | Radio station | N | D-pad down | RADIO |
 | Timed-run flag | T | Y | FLAG |
 | Close workshop | E | Start | Drive out |
+| Map (Z: zoom) | M | Guide | MAP (double-tap: zoom) |
+| Free camera | V (WASD, Q/E, Shift, right-drag look) | L3 (sticks, triggers) | CAM (drag left: move, right: look) |
 | Reset car | R | Back | RESET |
 | Camera | C | R3 | |
 | Pixel shader on/off | P | | |

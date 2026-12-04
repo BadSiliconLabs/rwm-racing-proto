@@ -1,10 +1,11 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/game/slice_game.gd" id="1"]
 [ext_resource type="Shader" path="res://shaders/pixelate.gdshader" id="2"]
 [ext_resource type="Script" path="res://scripts/ui/dashboard.gd" id="3"]
 [ext_resource type="Script" path="res://scripts/ui/touch_controls.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/ui/garage_panel.gd" id="5"]
+[ext_resource type="Script" path="res://scripts/ui/map_view.gd" id="6"]
 
 [sub_resource type="ShaderMaterial" id="pixel"]
 shader = ExtResource("2")
@@ -46,6 +47,14 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("4")
+
+[node name="Map" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("6")
 
 [node name="Garage" type="PanelContainer" parent="UI"]
 script = ExtResource("5")
