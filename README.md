@@ -50,7 +50,8 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
   roads, tracks and water into long, irregular strips. Each block has its own orientation, and the
   strips have staggered ends and wavy edges. Each parcel grows maize, wheat or soy, or is ploughed bare or
   meadow. Crops are drawn as a canopy at crop height, closed by a wall of plants at the field
-  edge, with rows and stalks drawn by a shader aligned to each field; about 7% are poplar plantations, with the
+  edge; the outline comes from marching squares over a smoothed crop field, so edges and lanes
+  are smooth, and maize has ragged plant tips above its top, with rows and stalks drawn by a shader aligned to each field; about 7% are poplar plantations, with the
   trees in rows on mown grass.
 - **Crops give way:** driving through a field flattens the crops under the car and opens a lane.
   Maize leaves knee-high bent stalks, wheat lies flat and soy goes to bare ground. Standing crops

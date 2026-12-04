@@ -362,6 +362,7 @@ func _bucket_trees() -> void:
 const CROP_HEIGHT := {1: 2.0, 2: 0.8, 3: 0.5}
 ## after a car went through: maize leaves bent stalks, wheat lies flat, soy is gone
 const CROP_BENT := {1: 0.35, 2: 0.12, 3: 0.0}
+const MAIZE_CREST := 0.35   ## ragged plant tips above the flat maize top
 
 var _crop_dirty := {}       # Vector2i chunk -> true
 var _crop_jobs := {}        # task id -> chunk
@@ -413,87 +414,179 @@ func _update_crop_rebuilds() -> void:
 		_visual[cc]["crop_node"] = mi
 
 
+## Smooth canopy outlines with marching squares. Each crop state (standing or
+## flattened maize / wheat, standing soy) becomes a 0..1 field on the cell
+## corners, lightly blurred; the outline is where it crosses 0.5. The canopy
+## top fills the inside and the plant walls follow the same outline, so field
+## edges and trampled lanes are diagonal / curved instead of 2 m steps.
 func _crop_arrays(cc: Vector2i) -> Array:
 	var cg := world.crop_grid
 	if cg.is_empty():
 		return []
 	var tr := world.trampled
 	var g := world.grid
-	var hts := world.heights
+	var gmax := g - 1
 	var sp := world.spacing
 	var half := world.half
-	var gmax := g - 1
+	var M := 3                               # margin cells (blur + neighbours)
+	var n := chunk_cells + 2 * M             # cells in the work area per side
+	var cx0 := cc.x * chunk_cells - M
+	var cz0 := cc.y * chunk_cells - M
+	# which crop states occur here, and per-cell state ids
+	var state := PackedInt32Array()
+	state.resize(n * n)
+	var angle := PackedFloat32Array()
+	angle.resize(n * n)
+	var shade := PackedFloat32Array()
+	shade.resize(n * n)
+	var present := {}
+	for z in n:
+		var gz := clampi(cz0 + z, 0, gmax - 1)
+		for x in n:
+			var gx := clampi(cx0 + x, 0, gmax - 1)
+			var ci := gz * g + gx
+			var t := int(cg[ci * 3])
+			var sid := 0
+			if t != 0:
+				sid = t * 2 + int(tr[ci])        # 2,3 maize  4,5 wheat  6,7 soy
+				angle[z * n + x] = float(cg[ci * 3 + 1]) / 255.0 * PI
+				shade[z * n + x] = 0.9 + 0.2 * float(cg[ci * 3 + 2]) / 255.0
+			state[z * n + x] = sid
+			if sid != 0:
+				present[sid] = true
+	if present.is_empty():
+		return []
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
-	var uvs := PackedVector2Array()      # x: row angle (rad), y: crop type
-	var uv2s := PackedVector2Array()     # x: 1 top / 0 wall, y: height fraction (0 ground .. 1 top)
-	var ix0 := cc.x * chunk_cells
-	var iz0 := cc.y * chunk_cells
-	for z in chunk_cells:
-		var gz := iz0 + z
-		if gz >= gmax:
-			break
-		for x in chunk_cells:
-			var gx := ix0 + x
-			if gx >= gmax:
-				break
-			var k := (gz * g + gx) * 3
-			var t := cg[k]
-			if t == 0:
-				continue
-			var flat := tr[gz * g + gx] == 1
-			var ht: float = CROP_BENT.get(int(t), 0.0) if flat else CROP_HEIGHT.get(int(t), 0.6)
-			if ht <= 0.01:
-				continue
-			var ang := float(cg[k + 1]) / 255.0 * PI
-			var shade := 0.9 + 0.2 * float(cg[k + 2]) / 255.0
-			var col := Color(shade, shade, shade)
-			var uv := Vector2(ang, float(t))
-			var x0 := gx * sp - half
-			var z0 := gz * sp - half
-			var h00 := hts[gz * g + gx] - 0.05
-			var h10 := hts[gz * g + gx + 1] - 0.05
-			var h01 := hts[(gz + 1) * g + gx] - 0.05
-			var h11 := hts[(gz + 1) * g + gx + 1] - 0.05
-			var a := Vector3(x0, h00 + ht, z0)
-			var b := Vector3(x0 + sp, h10 + ht, z0)
-			var c := Vector3(x0 + sp, h11 + ht, z0 + sp)
-			var d := Vector3(x0, h01 + ht, z0 + sp)
-			verts.append_array([a, b, c, a, c, d])
-			for i in 6:
-				norms.append(Vector3.UP)
-				cols.append(col)
-				uvs.append(uv)
-				uv2s.append(Vector2(2.0 if flat else 1.0, 1.0))
-			# walls where the field ends (neighbour has no crop or a different one)
-			var sides := [
-				[0, -1, Vector3(x0, h00, z0), Vector3(x0 + sp, h10, z0), Vector3(0, 0, -1)],
-				[0, 1, Vector3(x0 + sp, h11, z0 + sp), Vector3(x0, h01, z0 + sp), Vector3(0, 0, 1)],
-				[-1, 0, Vector3(x0, h01, z0 + sp), Vector3(x0, h00, z0), Vector3(-1, 0, 0)],
-				[1, 0, Vector3(x0 + sp, h10, z0), Vector3(x0 + sp, h11, z0 + sp), Vector3(1, 0, 0)],
-			]
-			for sd in sides:
-				var nx: int = clampi(gx + sd[0], 0, gmax - 1)
-				var nz: int = clampi(gz + sd[1], 0, gmax - 1)
-				var ni := nz * g + nx
-				var nt := cg[ni * 3]
-				var nh := 0.0
-				if nt != 0:
-					nh = CROP_BENT.get(int(nt), 0.0) if tr[ni] == 1 else CROP_HEIGHT.get(int(nt), 0.6)
-				if nh >= ht - 0.01:
-					continue          # the neighbour is as tall: no wall needed here
-				var p0: Vector3 = sd[2]
-				var p1: Vector3 = sd[3]
-				var q0 := p0 + Vector3(0, ht, 0)
-				var q1 := p1 + Vector3(0, ht, 0)
-				verts.append_array([p0, p1, q1, p0, q1, q0])
-				var n: Vector3 = sd[4]
-				for f in [0.0, 0.0, 1.0, 0.0, 1.0, 1.0]:
-					norms.append(n)
-					cols.append(col)
-					uvs.append(uv)
-					uv2s.append(Vector2(0.0, f))
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cn := n + 1                          # corners per side
+	for sid_v in present:
+		var sid: int = sid_v
+		var t: int = sid / 2
+		var flat: bool = (sid % 2) == 1
+		var ht: float = CROP_BENT.get(t, 0.0) if flat else CROP_HEIGHT.get(t, 0.6)
+		if ht <= 0.01:
+			continue
+		# corner field: share of the 4 surrounding cells in this state, then a light blur
+		var f := PackedFloat32Array()
+		f.resize(cn * cn)
+		for z in range(1, n):
+			for x in range(1, n):
+				var c := 0
+				c += int(state[(z - 1) * n + x - 1] == sid)
+				c += int(state[(z - 1) * n + x] == sid)
+				c += int(state[z * n + x - 1] == sid)
+				c += int(state[z * n + x] == sid)
+				f[z * cn + x] = c * 0.25
+		var fb := f.duplicate()
+		for z in range(1, cn - 1):
+			for x in range(1, cn - 1):
+				var i := z * cn + x
+				fb[i] = f[i] * 0.5 + (f[i - 1] + f[i + 1] + f[i - cn] + f[i + cn]) * 0.125
+		# march the cells inside the chunk
+		for z in range(M, M + chunk_cells):
+			for x in range(M, M + chunk_cells):
+				var v0 := fb[z * cn + x]
+				var v1 := fb[z * cn + x + 1]
+				var v2 := fb[(z + 1) * cn + x + 1]
+				var v3 := fb[(z + 1) * cn + x]
+				if v0 < 0.5 and v1 < 0.5 and v2 < 0.5 and v3 < 0.5:
+					continue
+				var wx := (cx0 + x) * sp - half
+				var wz := (cz0 + z) * sp - half
+				if v0 >= 0.5 and v1 >= 0.5 and v2 >= 0.5 and v3 >= 0.5 and state[z * n + x] == sid:
+					# fast path: fully inside the field, a plain quad on the grid heights
+					var gx := clampi(cx0 + x, 0, gmax - 1)
+					var gz := clampi(cz0 + z, 0, gmax - 1)
+					var hts := world.heights
+					var yo := ht - 0.05
+					var qa := Vector3(wx, hts[gz * g + gx] + yo, wz)
+					var qb := Vector3(wx + sp, hts[gz * g + gx + 1] + yo, wz)
+					var qc := Vector3(wx + sp, hts[(gz + 1) * g + gx + 1] + yo, wz + sp)
+					var qd := Vector3(wx, hts[(gz + 1) * g + gx] + yo, wz + sp)
+					verts.append_array([qa, qb, qc, qa, qc, qd])
+					var cq := Color(shade[z * n + x], shade[z * n + x], shade[z * n + x])
+					var uq := Vector2(angle[z * n + x], float(t))
+					var tq := Vector2(2.0 if flat else 1.0, 1.0)
+					for _i in 6:
+						norms.append(Vector3.UP)
+						cols.append(cq)
+						uvs.append(uq)
+						uv2s.append(tq)
+					continue
+				var corners := [Vector2(wx, wz), Vector2(wx + sp, wz), Vector2(wx + sp, wz + sp), Vector2(wx, wz + sp)]
+				var vals := [v0, v1, v2, v3]
+				# polygon of the inside part, walking the cell boundary
+				var poly: Array[Vector2] = []
+				var cross: Array[Vector2] = []
+				for k in 4:
+					var a: Vector2 = corners[k]
+					var b: Vector2 = corners[(k + 1) % 4]
+					var va: float = vals[k]
+					var vb: float = vals[(k + 1) % 4]
+					if va >= 0.5:
+						poly.append(a)
+					if (va >= 0.5) != (vb >= 0.5):
+						var p := a.lerp(b, clampf((0.5 - va) / (vb - va), 0.0, 1.0))
+						poly.append(p)
+						cross.append(p)
+				# per-cell look: from this cell if it is in the state, else a neighbour that is
+				var ci := z * n + x
+				var ref := ci
+				if state[ci] != sid:
+					for o in [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]:
+						if ci + o >= 0 and ci + o < n * n and state[ci + o] == sid:
+							ref = ci + o
+							break
+				var col := Color(shade[ref], shade[ref], shade[ref])
+				var uv := Vector2(angle[ref], float(t))
+				var top_flag := 2.0 if flat else 1.0
+				# top: fan over the inside polygon
+				var top: Array[Vector3] = []
+				for q in poly:
+					top.append(Vector3(q.x, world.height_at(q.x, q.y) - 0.05 + ht, q.y))
+				for k in range(1, top.size() - 1):
+					verts.append_array([top[0], top[k], top[k + 1]])
+					for _i in 3:
+						norms.append(Vector3.UP)
+						cols.append(col)
+						uvs.append(uv)
+						uv2s.append(Vector2(top_flag, 1.0))
+				# walls along the outline (pairs of crossings)
+				for k in range(0, cross.size() - 1, 2):
+					var p0: Vector2 = cross[k]
+					var p1: Vector2 = cross[k + 1]
+					var d := p1 - p0
+					if d.length() < 0.01:
+						continue
+					var nrm := Vector2(-d.y, d.x).normalized()
+					# make the normal point out of the field (toward the lower side)
+					var mid := (p0 + p1) * 0.5
+					var probe := mid + nrm * 0.4
+					var u := clampf((probe.x - wx) / sp, 0.0, 1.0)
+					var w := clampf((probe.y - wz) / sp, 0.0, 1.0)
+					var val := lerpf(lerpf(v0, v1, u), lerpf(v3, v2, u), w)
+					if val > 0.5:
+						nrm = -nrm
+					var g0 := world.height_at(p0.x, p0.y) - 0.05
+					var g1 := world.height_at(p1.x, p1.y) - 0.05
+					var b0 := Vector3(p0.x, g0, p0.y)
+					var b1 := Vector3(p1.x, g1, p1.y)
+					# standing maize: the wall rises a little above the flat top and the
+					# shader cuts that crest into ragged plant tips (no holes below the top)
+					var crest := MAIZE_CREST if (t == 1 and not flat) else 0.0
+					var t0 := b0 + Vector3(0, ht + crest, 0)
+					var t1 := b1 + Vector3(0, ht + crest, 0)
+					var n3 := Vector3(nrm.x, 0, nrm.y)
+					verts.append_array([b0, b1, t1, b0, t1, t0])
+					var wall_kind := 0.25 if crest > 0.0 else 0.0
+					for fr in [0.0, 0.0, 1.0, 0.0, 1.0, 1.0]:
+						norms.append(n3)
+						cols.append(col)
+						uvs.append(uv)
+						uv2s.append(Vector2(wall_kind, fr))
 	if verts.is_empty():
 		return []
 	return [verts, norms, cols, uvs, uv2s]
@@ -537,8 +630,12 @@ void fragment() {
 		// field edge: stalks, darker toward the ground
 		float stalk = hash(floor(vec2((wpos.x + wpos.z) / (spacing * 0.5), 0.0)));
 		c = mix(low * 0.7, high, part.y * 0.8 + stalk * 0.2);
-		// ragged top on the maize walls
-		if (t == 1 && part.y > 0.82 + 0.18 * stalk) { discard; }
+		// ragged plant tips: only in the crest ABOVE the flat canopy top, so the
+		// wall below the top is always closed (no holes into the field)
+		if (part.x > 0.1) {
+			float top = 2.0 / (2.0 + 0.35);
+			if (part.y > top + (1.0 - top) * stalk) { discard; }
+		}
 	}
 	ALBEDO = c * COLOR.rgb;
 	ROUGHNESS = 1.0;
