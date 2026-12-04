@@ -340,21 +340,34 @@ func _make_materials() -> void:
 	sh.code = """
 shader_type spatial;
 render_mode cull_back, diffuse_lambert, specular_disabled;
-uniform sampler2D color_tex : source_color, filter_nearest_mipmap, repeat_disable;
+// map-wide colour (1 px = 1 m), smoothly filtered
+uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// surface id per metre (nearest) selects a tiling detail texture
+uniform sampler2D surface_tex : filter_nearest, repeat_disable;
+uniform sampler2DArray detail_tex : filter_linear_mipmap, repeat_enable;
 uniform float map_size = 2048.0;
+uniform float detail_metres = 3.0;
+uniform float detail_strength = 0.9;
+uniform float detail_fade = 80.0;
 varying vec3 world_pos;
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 uv = (world_pos.xz + map_size * 0.5) / map_size;
-	ALBEDO = texture(color_tex, uv).rgb;
+	vec3 macro = texture(color_tex, uv).rgb;
+	float id = floor(texture(surface_tex, uv).r * 255.0 + 0.5);
+	float d = texture(detail_tex, vec3(world_pos.xz / detail_metres, id)).r;
+	float k = detail_strength * (1.0 - smoothstep(detail_fade * 0.4, detail_fade, length(VERTEX)));
+	ALBEDO = macro * mix(1.0, d * 2.0, k);
 	ROUGHNESS = 1.0;
 }
 """
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = sh
 	_terrain_mat.set_shader_parameter("color_tex", load(SliceWorld.DIR + "color.png"))
+	_terrain_mat.set_shader_parameter("surface_tex", _surface_texture())
+	_terrain_mat.set_shader_parameter("detail_tex", _detail_texture())
 	_terrain_mat.set_shader_parameter("map_size", world.size)
 
 	var wsh := Shader.new()
@@ -380,6 +393,28 @@ void fragment() {
 """
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = wsh
+
+
+func _surface_texture() -> ImageTexture:
+	var img := Image.create_from_data(world.surf_size, world.surf_size, false, Image.FORMAT_R8, world.surface)
+	return ImageTexture.create_from_image(img)
+
+
+## detail.png is a vertical strip of 256 px tiles, one per surface id.
+func _detail_texture() -> Texture2DArray:
+	var strip := (load(SliceWorld.DIR + "detail.png") as Texture2D).get_image()
+	if strip.is_compressed():
+		strip.decompress()
+	strip.convert(Image.FORMAT_RGB8)
+	var tile := strip.get_width()
+	var layers: Array[Image] = []
+	for i in strip.get_height() / tile:
+		var im := strip.get_region(Rect2i(0, i * tile, tile, tile))
+		im.generate_mipmaps()
+		layers.append(im)
+	var arr := Texture2DArray.new()
+	arr.create_from_images(layers)
+	return arr
 
 
 func _make_tree_meshes() -> void:

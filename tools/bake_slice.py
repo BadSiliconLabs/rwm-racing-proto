@@ -280,12 +280,87 @@ def make_color(surf, rng, parcels):
     # low-frequency and pixel noise
     lf = ndimage.gaussian_filter(rng.standard_normal((S // 8, S // 8)), 2.0)
     lf = np.kron(lf, np.ones((8, 8)))[:S, :S] * 10.0
-    hf = rng.standard_normal((S, S)) * 4.0
+    hf = rng.standard_normal((S, S)) * 1.5
     col += (lf + hf)[..., None]
     # gravel: scattered pale stones
     stones = (rng.random((S, S)) < 0.06) & np.isin(surf, (2, 3))
     col[stones] += 28
     return np.clip(col, 0, 255).astype(np.uint8)
+
+
+# --- detail textures ------------------------------------------------------------------
+D = 256   # detail tile size in px (one tile covers DETAIL_METRES in game)
+
+
+def _wrap_noise(rng, sigma, amp=1.0):
+    n = ndimage.gaussian_filter(rng.standard_normal((D, D)), sigma, mode="wrap")
+    return n / (n.std() + 1e-6) * amp
+
+
+def _pebbles(rng, count, rmin, rmax, base, light=0.35, gap=-0.35):
+    """Tileable field of rounded stones lit from the top-left."""
+    img = np.full((D, D), gap, dtype=np.float32)
+    yy, xx = np.mgrid[0:D, 0:D]
+    for _ in range(count):
+        cx, cy, r = rng.uniform(0, D), rng.uniform(0, D), rng.uniform(rmin, rmax)
+        dx = (xx - cx + D / 2) % D - D / 2
+        dy = (yy - cy + D / 2) % D - D / 2
+        rr = np.sqrt((dx / r) ** 2 + (dy / (r * rng.uniform(0.6, 1.0))) ** 2)
+        inside = rr < 1.0
+        shade = base + rng.uniform(-0.25, 0.25) + light * np.clip(-(dx + dy) / (r * 1.6), -1, 1)
+        img = np.where(inside, np.maximum(img, shade - rr * 0.15), img)
+    return img
+
+
+def make_detail(rng):
+    """One grayscale tile per surface id, mean ~0.5. The shader multiplies the
+    macro colour by (detail * 2), so 0.5 means 'no change'."""
+    tiles = []
+    yy, xx = np.mgrid[0:D, 0:D]
+    fine = lambda a: _wrap_noise(rng, 0.7, a)
+    # 0 grass: short blades (vertically stretched noise) and darker clumps
+    g = ndimage.gaussian_filter(rng.standard_normal((D, D)), (2.2, 0.5), mode="wrap")
+    tiles.append(g / g.std() * 0.12 + _wrap_noise(rng, 10, 0.08) + fine(0.04))
+    # 1 asphalt: fine aggregate grain and a few thin cracks
+    a = fine(0.07) + _wrap_noise(rng, 2, 0.03)
+    for _ in range(5):
+        x, y = rng.uniform(0, D, 2)
+        ang = rng.uniform(0, np.pi)
+        for t in range(int(rng.integers(30, 90))):
+            ang += rng.normal(0, 0.25)
+            x, y = (x + np.cos(ang)) % D, (y + np.sin(ang)) % D
+            a[int(y), int(x)] -= 0.25
+    tiles.append(a)
+    # 2 gravel (riverbed shingle): dense pale pebbles
+    tiles.append(_pebbles(rng, 420, 4, 11, 0.1) + fine(0.05))
+    # 3 magredi: dry grass with scattered stones and tufts
+    m = ndimage.gaussian_filter(rng.standard_normal((D, D)), (1.8, 0.6), mode="wrap")
+    m = m / m.std() * 0.08 + _wrap_noise(rng, 6, 0.06)
+    st = _pebbles(rng, 70, 3, 8, 0.25, gap=-9)
+    tiles.append(np.where(st > -5, st, m))
+    # 4 field: ploughed furrows with clods
+    f = np.sin(xx / D * 2 * np.pi * 12) * 0.14 + _wrap_noise(rng, 1.5, 0.08) + _wrap_noise(rng, 8, 0.05)
+    tiles.append(f)
+    # 5/6 water beds: smooth river stones (seen through the water)
+    w = _pebbles(rng, 160, 8, 18, 0.0, light=0.25, gap=-0.2)
+    tiles.append(w)
+    tiles.append(w * 0.8)
+    # 7 woods: leaf litter, blotchy and dark
+    tiles.append(_wrap_noise(rng, 3, 0.12) + _wrap_noise(rng, 1, 0.06) - 0.04)
+    # 8 town: square paving slabs (64 px = 1/4 tile) with grout
+    slab = ((xx % 64 < 3) | (yy % 64 < 3)).astype(np.float32)
+    jitter = np.kron(rng.uniform(-0.06, 0.06, (D // 64, D // 64)), np.ones((64, 64)))
+    tiles.append(jitter + fine(0.04) - slab * 0.3)
+    # 9 track: packed dirt with two wheel ruts and small gravel
+    rut = np.exp(-(((xx % 128) - 40) / 10.0) ** 2) + np.exp(-(((xx % 128) - 88) / 10.0) ** 2)
+    tiles.append(-rut * 0.12 + _pebbles(rng, 160, 2, 5, 0.1, gap=-9).clip(-0.4, 1) * 0.0 + fine(0.07) + _wrap_noise(rng, 5, 0.05))
+    out = []
+    for t in tiles:
+        t = np.where(t < -5, 0, t)
+        t = t - t.mean()
+        out.append(np.clip(0.5 + t, 0.05, 0.95))
+    strip = np.concatenate(out, axis=0)
+    return (strip * 255).astype(np.uint8)
 
 
 # --- trees --------------------------------------------------------------------
@@ -385,6 +460,7 @@ def main():
     water.tofile(os.path.join(args.out, "water.bin"))
     surf.astype(np.uint8).tofile(os.path.join(args.out, "surface.bin"))
     Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
+    Image.fromarray(make_detail(rng), "L").convert("RGB").save(os.path.join(args.out, "detail.png"), optimize=True)
     trees.tofile(os.path.join(args.out, "trees.bin"))
     counts = {SURFACES[k][0]: int((surf == k).sum()) for k in SURFACES}
     meta = {
