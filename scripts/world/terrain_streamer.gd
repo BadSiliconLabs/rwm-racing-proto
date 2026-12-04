@@ -194,6 +194,7 @@ func _build_water_mesh(cc: Vector2i, step: int) -> MeshInstance3D:
 	var iz0 := cc.y * chunk_cells
 	var sp := world.spacing
 	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
 	for z in range(0, chunk_cells, step):
 		for x in range(0, chunk_cells, step):
 			var c := [Vector2i(ix0 + x, iz0 + z), Vector2i(ix0 + x + step, iz0 + z), Vector2i(ix0 + x + step, iz0 + z + step), Vector2i(ix0 + x, iz0 + z + step)]
@@ -210,16 +211,21 @@ func _build_water_mesh(cc: Vector2i, step: int) -> MeshInstance3D:
 				continue
 			var avg := sum / wet
 			var q := []
+			var dc := []
 			for k in 4:
 				var p: Vector2i = c[k]
 				var y: float = lv[k] if lv[k] > -999.0 else avg
 				q.append(Vector3(p.x * sp - world.half, y, p.y * sp - world.half))
+				# water depth at this vertex drives colour and opacity
+				dc.append(Color(clampf((y - world.h_at_index(p.x, p.y)) / 2.0, 0.0, 1.0), 0, 0))
 			verts.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+			cols.append_array([dc[0], dc[1], dc[2], dc[0], dc[2], dc[3]])
 	if verts.is_empty():
 		return null
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()
@@ -374,19 +380,23 @@ void fragment() {
 	wsh.code = """
 shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx, depth_draw_opaque;
-uniform vec4 deep : source_color = vec4(0.16, 0.3, 0.36, 0.82);
-uniform vec4 shallow : source_color = vec4(0.42, 0.6, 0.62, 0.55);
+uniform vec4 deep : source_color = vec4(0.08, 0.2, 0.27, 0.93);
+uniform vec4 shallow : source_color = vec4(0.45, 0.62, 0.6, 0.35);
 varying vec3 world_pos;
+varying float depth;
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	depth = COLOR.r;
 	VERTEX.y += sin(world_pos.x * 0.35 + TIME * 1.3) * 0.03 + sin(world_pos.z * 0.27 - TIME * 1.1) * 0.03;
 }
 void fragment() {
 	float ripple = sin(world_pos.x * 1.7 + TIME * 2.0) * sin(world_pos.z * 1.3 - TIME * 1.6);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	vec4 c = mix(shallow, deep, 0.5 + 0.5 * fres);
-	ALBEDO = c.rgb + ripple * 0.03;
-	ALPHA = c.a;
+	// deeper water is darker and more opaque; a pale foam line where it meets the bank
+	vec4 c = mix(shallow, deep, clamp(depth * 1.4 + fres * 0.3, 0.0, 1.0));
+	float foam = (1.0 - smoothstep(0.02, 0.12, depth)) * (0.6 + 0.4 * ripple);
+	ALBEDO = mix(c.rgb + ripple * 0.03, vec3(0.85, 0.88, 0.86), foam * 0.6);
+	ALPHA = max(c.a, foam * 0.7);
 	ROUGHNESS = 0.08;
 	METALLIC = 0.0;
 }

@@ -15,12 +15,18 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 |---|---|
 | ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/04_river_crossing.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
+| ![](screenshots/slice/10_country_road.png) | ![](screenshots/slice/12_river_bank.png) |
 
 **The world: 2 × 2 km built from real data**
 - 20 × 20 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
   Copernicus elevation model and OpenStreetMap; the pipeline is described in [tools/README.md](tools/README.md).
 - It includes the braided Tagliamento with live channels (some deep), the Meduna and Cellina
   gravel beds, the magredi, wooded hills in the north, field strips and poplar plantations.
+- **Rivers** have a water surface solved to only ever run downhill, sitting below raised banks,
+  with beds carved deeper toward the middle (up to about 1.15 m). The water colour shows depth.
+- **Roads** are built objects. Each has a height profile smoothed along its length, a flat
+  cross-section and graded shoulders, and crosses water on a causeway. They are drawn as their own
+  meshes: asphalt with edge lines and a dashed centre line, and gravel for tracks.
 - The terrain streams in 128 m chunks with 3 levels of detail and a per-frame build budget.
   Physics exists only around the car, and trees have collision.
 - Surface types change grip, rolling resistance and dust: asphalt, gravel, magredi, fields,
@@ -29,9 +35,9 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 **Orsetto**
 - An unbranded lookalike of a '90s city car. It's light, tall and underpowered, with visible body
   roll. Top speed is about 120 km/h.
-- **Damage by part:** tyres, suspension, radiator, engine and lights. Crashes, hard landings and
-  fast driving on rough ground wear them down. A bent suspension pulls the car to one side, a
-  damaged radiator overheats, and broken lights flicker.
+- **Damage by part** is implemented but **paused** (`damage_enabled = false` in
+  `resources/orsetto_tuning.tres`). When on, crashes, hard landings and rough ground wear the
+  tyres, suspension, radiator, engine and lights. Engine flooding in deep water stays on.
 - **Fuel:** a 20-litre tank lasts about 12 minutes of full throttle.
 - **Limp mode:** with no fuel or a dead or flooded engine, the car still crawls at about
   15 km/h. There is never a game over.

@@ -30,7 +30,7 @@ func _setup_list() -> void:
 	var gravel := _find(w, Surfaces.GRAVEL, deep)
 	shots = [
 		# name, position, yaw toward, hour, actions, wait, extra
-		["01_hamlet_morning", sp.origin, sp.origin - sp.basis.z * 50.0, 10.5, ["accelerate"], 3.0, ""],
+		["01_hamlet_morning", sp.origin, sp.origin - sp.basis.z * 50.0, 10.5, [], 1.5, ""],
 		["02_hamlet_services", sp.origin + sp.basis.z * 5.0, sp.origin - sp.basis.z * 30.0, 16.0, [], 1.5, "cam_far"],
 		["03_tagliamento_fog", gravel, deep, 7.2, ["accelerate"], 2.5, ""],
 		["04_river_crossing", deep - (deep - gravel).normalized() * 18.0, deep, 12.0, ["accelerate"], 2.2, "snorkel"],
@@ -38,8 +38,36 @@ func _setup_list() -> void:
 		["06_floating_rock", rock + Vector3(60, 0, 55), rock, 14.0, ["accelerate"], 1.6, ""],
 		["07_night_lights", sp.origin, sp.origin - sp.basis.z * 50.0, 22.5, ["accelerate"], 2.0, "lightbar"],
 		["08_pixel_off", mono + Vector3(70, 0, 60), mono, 17.6, ["accelerate"], 2.0, "nopixel"],
+		["10_country_road", _road_point("secondary", false, 0), _road_point("secondary", false, 12), 15.5, [], 1.5, "cam_far"],
+		["11_river_causeway", _road_point("", true, -30), _road_point("", true, 0), 13.0, [], 1.5, "cam_far"],
+		["12_river_bank", deep + (gravel - deep).normalized() * 25.0, deep, 16.5, [], 1.5, "cam_far"],
 		["09_garage", lm.workshop_zone.global_position, lm.workshop_zone.global_position + Vector3(1, 0, 0), 11.0, [], 1.0, "garage"],
 	]
+
+
+## A point on a road (optionally where it crosses water), offset along it by `ahead` samples.
+func _road_point(kind: String, over_water: bool, ahead: int) -> Vector3:
+	var w: SliceWorld = game.world
+	var roads: Array = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "roads.json"))
+	var sp: Vector3 = game.landmarks.spawn.origin
+	for r in roads:
+		if kind != "" and r.k != kind:
+			continue
+		var p: Array = r.p
+		var n := p.size() / 3
+		if n < 80:
+			continue
+		for i in range(30, n - 30):
+			var x: float = p[i * 3]
+			var z: float = p[i * 3 + 2]
+			var wet := w.water_level_at(x, z) > -1.0e9
+			if over_water != wet:
+				continue
+			if not over_water and Vector2(x - sp.x, z - sp.z).length() < 300.0:
+				continue
+			var j := clampi(i + ahead, 0, n - 1)
+			return Vector3(p[j * 3], 0, p[j * 3 + 2])
+	return sp
 
 
 func _find(w: SliceWorld, s: int, near: Vector3) -> Vector3:

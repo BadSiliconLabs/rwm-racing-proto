@@ -52,6 +52,42 @@ func _road_direction(center: Vector3) -> Vector3:
 	return Vector3(cos(angle), 0, sin(angle)).normalized()
 
 
+## Start on the road itself: the centre line point ~40 m before the hamlet,
+## facing along the road toward it.
+func _road_spawn(c: Vector3, along: Vector3) -> Transform3D:
+	var fallback := Transform3D(Basis.looking_at(along, Vector3.UP), c + Vector3.UP - along * 40.0)
+	var roads = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "roads.json"))
+	if typeof(roads) != TYPE_ARRAY:
+		return fallback
+	var best := INF
+	var best_p: Array = []
+	var best_i := 0
+	for r in roads:
+		if r.k == "track":
+			continue
+		var p: Array = r.p
+		for i in range(0, p.size() / 3):
+			var d := Vector2(float(p[i * 3]) - c.x, float(p[i * 3 + 2]) - c.z).length_squared()
+			if d < best:
+				best = d
+				best_p = p
+				best_i = i
+	if best_p.is_empty():
+		return fallback
+	var n := best_p.size() / 3
+	# walk back ~40 m along the road (2 m samples), whichever end has room
+	var dir := -1 if best_i >= 20 else 1
+	var j := clampi(best_i + dir * 20, 0, n - 1)
+	var k := clampi(j - dir, 0, n - 1)
+	var pos := Vector3(best_p[j * 3], best_p[j * 3 + 1] + 1.0, best_p[j * 3 + 2])
+	var nxt := Vector3(best_p[k * 3], best_p[j * 3 + 1] + 1.0, best_p[k * 3 + 2])
+	var fwd := (nxt - pos)
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		return fallback
+	return Transform3D(Basis.looking_at(fwd.normalized(), Vector3.UP), pos)
+
+
 func _ground(x: float, z: float) -> float:
 	return world.height_at(x, z)
 
@@ -72,7 +108,7 @@ func _build_hamlet() -> void:
 	c.y = _ground(c.x, c.z)
 	var along := _road_direction(c)
 	var side := along.cross(Vector3.UP).normalized()
-	spawn = Transform3D(Basis.looking_at(along, Vector3.UP), c + Vector3.UP * 1.0 - along * 40.0)
+	spawn = _road_spawn(c, along)
 
 	var wall_cols := [Color(0.86, 0.8, 0.66), Color(0.82, 0.7, 0.56), Color(0.9, 0.86, 0.76), Color(0.78, 0.74, 0.66), Color(0.84, 0.66, 0.5)]
 	var roof_col := Color(0.62, 0.3, 0.2)

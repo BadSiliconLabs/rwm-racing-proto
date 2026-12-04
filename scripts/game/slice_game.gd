@@ -43,6 +43,11 @@ func _ready() -> void:
 	world_root.add_child(streamer)
 	streamer.setup(world)
 
+	var roads := RoadNetwork.new()
+	roads.name = "Roads"
+	world_root.add_child(roads)
+	roads.build(world)
+
 	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
 	world_root.add_child(landmarks)

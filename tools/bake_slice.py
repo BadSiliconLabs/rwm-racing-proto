@@ -15,7 +15,7 @@ Outputs (in data/slice/):
 
 Scale: distances 1:10, heights 1:VSCALE. Game X = east, game Z = south, origin = map centre.
 """
-import argparse, json, math, os, sys
+import argparse, heapq, json, math, os, sys
 import numpy as np
 import tifffile
 from PIL import Image, ImageDraw
@@ -191,11 +191,13 @@ def rasterize(osm, args):
     # track network would be far too dense.
     s_np = np.array(surf)
     kept_tracks = 0
+    road_lines = []
     for c in tracks:
         mid = c[len(c) // 2]
         x, y = int(min(S - 1, max(0, mid[0]))), int(min(S - 1, max(0, mid[1])))
         if s_np[y, x] in (2, 3) and kept_tracks < args.max_tracks:
             draw.line(c, fill=9, width=3)
+            road_lines.append((c, 3.0, "track"))
             kept_tracks += 1
     for c, w, kind in water_lines:
         # river centre lines become the live channel through the gravel bed
@@ -205,9 +207,10 @@ def rasterize(osm, args):
         if hw == "tertiary" and not args.tertiary:
             continue
         draw.line(c, fill=1, width=w, joint="curve")
+        road_lines.append((c, float(w), hw))
         drawn_roads += 1
     print(f"roads drawn {drawn_roads}, tracks {kept_tracks}, water lines {len(water_lines)}")
-    return np.array(surf), quarries
+    return np.array(surf), quarries, road_lines
 
 
 # --- height / water edits ------------------------------------------------------
@@ -219,10 +222,102 @@ def downsample_mask(mask_s):
     return ndimage.uniform_filter(m, 3)[np.ix_(idx, idx)]
 
 
-def edit_heights(h_real, surf, rng):
+def _norm_smooth(v, mask, sigma):
+    """Gaussian smoothing that only averages values inside `mask`."""
+    num = ndimage.gaussian_filter(np.where(mask, v, 0.0), sigma)
+    den = ndimage.gaussian_filter(mask.astype(np.float32), sigma)
+    return np.where(den > 1e-4, num / np.maximum(den, 1e-4), v)
+
+
+def solve_water_level(h, wet):
+    """Water surface that only ever flows downhill: a priority flood from each
+    water body's outlets (map border and lowest point). Bumps in the surface
+    model (trees, gravel bars) can't make the river climb."""
+    big = np.float32(1e9)
+    low = ndimage.minimum_filter(np.where(wet, h, big), size=5)
+    low = np.where(low >= big, h, low)
+    hs = _norm_smooth(low, wet, 3.0)
+    lab, n = ndimage.label(wet, structure=np.ones((3, 3)))
+    level = np.full(h.shape, -1000.0, np.float32)
+    seen = np.zeros(h.shape, bool)
+    heap = []
+    border = np.zeros_like(wet)
+    border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
+    seeds = [tuple(x) for x in np.argwhere(wet & border)]
+    if n:
+        seeds += [tuple(int(v) for v in m) for m in ndimage.minimum_position(np.where(wet, hs, big), lab, range(1, n + 1))]
+    for r, c in seeds:
+        if not seen[r, c]:
+            seen[r, c] = True
+            level[r, c] = hs[r, c]
+            heapq.heappush(heap, (float(hs[r, c]), r, c))
+    while heap:
+        l, r, c = heapq.heappop(heap)
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < N and 0 <= cc < N and wet[rr, cc] and not seen[rr, cc]:
+                    seen[rr, cc] = True
+                    nl = max(float(hs[rr, cc]), l)
+                    level[rr, cc] = nl
+                    heapq.heappush(heap, (nl, rr, cc))
+    return _norm_smooth(level, wet, 1.5)
+
+
+def build_roads(h, wet, level_ext, road_lines):
+    """Roads as built objects: a height profile smoothed along the road, a flat
+    cross-section, graded shoulders, and causeways where they cross water."""
+    src = ndimage.gaussian_filter(h, 2.0)
+    wet_d = ndimage.binary_dilation(wet, iterations=2)
+    cl_h = np.full(h.shape, np.nan, np.float32)
+    cl_w = np.zeros(h.shape, np.float32)
+    out = []
+    for coords, width, kind in road_lines:
+        pts = np.array(coords, dtype=np.float64)
+        if len(pts) < 2:
+            continue
+        seg = np.hypot(*np.diff(pts, axis=0).T)
+        total = seg.sum()
+        if total < 1.0:
+            continue
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        sd = np.append(np.arange(0.0, total, 2.0), total)
+        x = np.interp(sd, cum, pts[:, 0])
+        y = np.interp(sd, cum, pts[:, 1])
+        gx, gy = x / SPACING, y / SPACING
+        prof = ndimage.map_coordinates(src, [gy, gx], order=1, mode="nearest")
+        ri = np.clip(np.round(gy).astype(int), 0, N - 1)
+        ci = np.clip(np.round(gx).astype(int), 0, N - 1)
+        over = wet_d[ri, ci]
+        if over.any():
+            idx = np.arange(len(sd))
+            if (~over).sum() >= 2:
+                prof = np.where(over, np.interp(idx, idx[~over], prof[~over]), prof)
+            lv = level_ext[ri, ci]
+            prof = np.where(over & (lv > -999), np.maximum(prof, lv + 0.9), prof)
+        prof = ndimage.gaussian_filter1d(prof, 5.0, mode="nearest")
+        if over.any():
+            lv = level_ext[ri, ci]
+            prof = np.where(over & (lv > -999), np.maximum(prof, lv + 0.7), prof)
+        out.append({"k": kind, "w": width, "x": x - S / 2, "y": prof, "z": y - S / 2})
+        upd = cl_w[ri, ci] < width
+        cl_h[ri[upd], ci[upd]] = prof[upd]
+        cl_w[ri[upd], ci[upd]] = width
+    mask = ~np.isnan(cl_h)
+    d, (ir, ic) = ndimage.distance_transform_edt(~mask, return_indices=True)
+    d = d * SPACING
+    rh = cl_h[ir, ic]
+    rw = cl_w[ir, ic]
+    half = rw * 0.5 + 1.0
+    shoulder = np.where(rw >= 5.0, 8.0, 4.0)
+    t = np.clip(1.0 - (d - half) / shoulder, 0.0, 1.0)
+    wgt = np.where(d <= half, 1.0, t * t * (3.0 - 2.0 * t))
+    return h * (1.0 - wgt) + (rh - 0.03) * wgt, out
+
+
+def edit_heights(h_real, surf, rng, road_lines):
     h = (h_real - h_real.min()) / VSCALE
     water = downsample_mask(np.isin(surf, (5, 6)))
-    road = downsample_mask(surf == 1)
     gravel = downsample_mask(np.isin(surf, (2, 3)))
 
     # the DEM is a surface model: buildings and tree canopy show up as bumps.
@@ -231,27 +326,29 @@ def edit_heights(h_real, surf, rng):
     flat = ndimage.gaussian_filter(h, 6.0)
     h = h * (1 - town) + flat * town
     h = h * (1 - woods * 0.8) + ndimage.gaussian_filter(h, 3.0) * woods * 0.8
-    smooth = ndimage.gaussian_filter(h, 3.0)
-    # roads: flatten across their width
-    h = h * (1 - road) + smooth * road
 
-    # water: the DEM surface is the water surface; carve a bed under it
-    level = ndimage.gaussian_filter(h, 4.0)
-    wet = water > 0.5
-    dist = ndimage.distance_transform_edt(wet) * SPACING          # metres to shore
-    depth = np.clip(0.25 + dist * 0.12, 0.25, 1.6)
-    h = np.where(wet, level - depth, h)
-    # gentle banks
-    bank = ndimage.distance_transform_edt(~wet) * SPACING
-    bank_blend = np.clip(bank / 6.0, 0, 1)
-    h = np.where(~wet, level * (1 - bank_blend) + h * bank_blend + 0.15 * (1 - bank_blend), h)
-    water_level = np.where(wet, level, -1000.0)
-
-    # stony texture on gravel / magredi (small bumps), and a little everywhere
+    # stony texture on gravel / magredi and gentle undulation elsewhere
     n1 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 1.2)
     n2 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 4.0)
-    h += (n1 * 0.22 * gravel + n2 * 1.2 * (1 - road) * (1 - water)) * (1 - road)
-    return h.astype(np.float32), water_level.astype(np.float32), dist
+    h = h + n1 * 0.22 * gravel + n2 * 1.2 * (1 - water)
+
+    # --- rivers: downhill-only surface a little below the banks, carved beds ---
+    wet = water > 0.5
+    level = solve_water_level(h, wet) - 0.35
+    dist_in = ndimage.distance_transform_edt(wet) * SPACING          # metres from the shore
+    depth = np.clip(0.3 + dist_in * 0.12, 0.3, 1.15)
+    h = np.where(wet, level - depth, h)
+    dist_out, (br, bc) = ndimage.distance_transform_edt(~wet, return_indices=True)
+    dist_out = dist_out * SPACING
+    near_level = level[br, bc]
+    bank_min = near_level + 0.3 + dist_out * 0.12
+    h = np.where(~wet & (dist_out <= 10.0), np.maximum(h, bank_min), h)
+    # water surface: the river itself plus a thin band under the banks for the mesh edges
+    level_ext = np.where(wet, level, np.where(dist_out <= 4.0, near_level, -1000.0))
+
+    # --- roads: built on top, crossing water on causeways ---
+    h, roads = build_roads(h, wet, level_ext, road_lines)
+    return h.astype(np.float32), level_ext.astype(np.float32), dist_in, roads
 
 
 def deep_water(surf, dist_grid):
@@ -367,7 +464,6 @@ def make_detail(rng):
 def place_trees(surf, h_real, rng):
     """kind 0 = poplar (plantation grid), 1 = broadleaf, 2 = shrub."""
     trees = []
-    hr_px = ndimage.map_coordinates(h_real, [np.arange(0, S, 6) / SPACING] * 2, order=1)  # unused helper
     # woods: jittered 7 m grid; plantations in the plain become strict poplar rows
     step = 7
     for y in range(3, S, step):
@@ -442,13 +538,13 @@ def main():
     print(f"  real height {h_real.min():.0f}..{h_real.max():.0f} m")
     print("OSM...")
     osm = json.load(open(args.osm))
-    surf, quarries = rasterize(osm, args)
+    surf, quarries, road_lines = rasterize(osm, args)
     parcels = make_parcels(rng)
     # a few plain parcels become poplar plantations (the gridded artificial woods)
     poplar = ((parcels * 2246822519 % 1000003) % 100 < 7) & (surf == 4)
     surf[poplar] = 7
     print("heights & water...")
-    h, water, dist = edit_heights(h_real, surf, rng)
+    h, water, dist, roads = edit_heights(h_real, surf, rng, road_lines)
     surf = deep_water(surf, dist)
     print("colour...")
     col = make_color(surf, rng, parcels)
@@ -462,6 +558,9 @@ def main():
     Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
     Image.fromarray(make_detail(rng), "L").convert("RGB").save(os.path.join(args.out, "detail.png"), optimize=True)
     trees.tofile(os.path.join(args.out, "trees.bin"))
+    road_json = [{"k": r["k"], "w": r["w"], "p": [round(float(v), 2) for xyz in zip(r["x"], r["y"], r["z"]) for v in xyz]} for r in roads]
+    json.dump(road_json, open(os.path.join(args.out, "roads.json"), "w"), separators=(",", ":"))
+    print(f"roads exported: {len(road_json)}")
     counts = {SURFACES[k][0]: int((surf == k).sum()) for k in SURFACES}
     meta = {
         "game_size": GAME_SIZE, "grid": N, "spacing": SPACING, "surface_size": S,

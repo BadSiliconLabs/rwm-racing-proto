@@ -37,6 +37,7 @@ func _ready() -> void:
 	v.add_child(cols)
 	# condition column
 	var cond := VBoxContainer.new()
+	cond.name = "Condition"
 	cond.custom_minimum_size = Vector2(240, 0)
 	cols.add_child(cond)
 	cond.add_child(_heading("CONDITION"))
@@ -104,6 +105,10 @@ func _button(t: String) -> Button:
 
 func open_panel() -> void:
 	visible = true
+	# while damage is paused only flooding can need a repair
+	var cond := find_child("Condition", true, false) as Control
+	if cond:
+		cond.visible = vehicle.tuning.damage_enabled or vehicle.condition.flooded
 	_refresh()
 	reset_size()
 	position = (get_viewport_rect().size - size) * 0.5

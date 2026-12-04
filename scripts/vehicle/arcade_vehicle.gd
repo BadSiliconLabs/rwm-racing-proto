@@ -486,7 +486,7 @@ func _end_drift() -> void:
 
 
 func _damage_part(part_name: String, amount: float) -> void:
-	if amount <= 0.0:
+	if amount <= 0.0 or not tuning.damage_enabled:
 		return
 	condition.damage(part_name, amount)
 	if amount > 0.02:

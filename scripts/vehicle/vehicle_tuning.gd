@@ -88,6 +88,7 @@ extends Resource
 @export var limp_acceleration: float = 2.5
 
 @export_group("Damage")
+@export var damage_enabled: bool = true          ## parts wear from crashes, landings, rough ground
 @export var impact_damage_threshold: float = 3.5 ## m/s of sudden velocity change before parts take damage
 @export var impact_damage_mult: float = 1.0
 @export var landing_damage_threshold: float = 9.0
