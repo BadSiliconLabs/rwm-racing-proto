@@ -1,7 +1,7 @@
 ## Top-down-ish views of several junctions using the free camera.
 ##   godot --path . -s res://tests/junction_shots.gd -- <out_dir>
 extends SceneTree
-var game; var out := "user://"; var list := []; var i := -1; var timer := 0.0
+var game; var cam: Camera3D; var out := "user://"; var list := []; var i := -1; var timer := 0.0
 func _initialize():
 	var a := OS.get_cmdline_user_args()
 	if a.size() > 0: out = a[0]
@@ -15,7 +15,7 @@ func _physics_process(dt):
 		list = js.slice(0, 6)
 		game.time_weather.hours = 12.0
 		game.time_weather.paused = true
-		game.toggle_free_camera()
+		cam = Camera3D.new(); game.world_root.add_child(cam); cam.make_current()
 		_next()
 		return false
 	timer -= dt
@@ -28,9 +28,8 @@ func _next():
 	if i >= list.size(): quit(); return
 	var j: Dictionary = list[i]
 	var target := Vector3(j.x, j.y, j.z)
-	game.free_cam.global_position = target + Vector3(0, 22, 16)
-	game.free_cam._yaw = 0.0
-	game.free_cam._pitch = -0.95
-	game.streamer.view_anchor = game.free_cam
+	cam.global_position = target + Vector3(0, 22, 16)
+	cam.rotation = Vector3(-0.95, 0, 0)
+	game.streamer.view_anchor = cam
 	game.streamer.prime(target)
 	timer = 1.2

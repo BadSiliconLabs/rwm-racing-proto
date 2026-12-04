@@ -21,6 +21,7 @@ const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset", "map", "cam"]
 var buttons_only := false
 
 var _taps := {}                # role -> pending tap
+var _orbit_delta := Vector2.ZERO
 var _touches := {}             # index -> {role, origin, pos}
 var _buttons := {}             # role -> {c, r, label, col}
 var _tilt_neutral := 0.0
@@ -40,6 +41,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		# lets you test the touch UI with a mouse on desktop
 		Input.emulate_touch_from_mouse = visible and not DisplayServer.is_touchscreen_available()
 		_release_all()
+
+
+## Camera orbit drag accumulated since last call (pixels).
+func consume_orbit() -> Vector2:
+	var d := _orbit_delta
+	_orbit_delta = Vector2.ZERO
+	return d
 
 
 ## True once per tap of a one-shot button.
@@ -84,7 +92,8 @@ func _input(event: InputEvent) -> void:
 			if buttons_only and not role in TAP_ROLES:
 				return
 			if role == "":
-				role = "steer" if e.position.x < size.x * 0.5 else ""
+				# left half steers; free space on the right orbits the camera
+				role = "steer" if e.position.x < size.x * 0.5 else "orbit"
 			if role == "tilt":
 				tilt_steering = not tilt_steering
 				_tilt_neutral = 0.0
@@ -103,8 +112,10 @@ func _input(event: InputEvent) -> void:
 		var d := make_input_local(event) as InputEventScreenDrag
 		if _touches.has(d.index):
 			var t: Dictionary = _touches[d.index]
+			if t.role == "orbit":
+				_orbit_delta += d.position - t.pos
 			t.pos = d.position
-			if t.role != "steer":
+			if t.role != "steer" and t.role != "orbit":
 				# slide between pedal buttons without lifting the finger
 				var r := _role_at(d.position)
 				if r in HOLD_ROLES:

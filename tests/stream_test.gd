@@ -23,21 +23,18 @@ func _physics_process(dt: float) -> bool:
 			return false
 		var s: TerrainStreamer = game.streamer
 		var t0 := Time.get_ticks_usec()
+		var datas := []
 		for i in 20:
-			s._build_terrain_mesh(Vector2i(4 + i % 5, 4 + i / 5), 1).free()
-		print("terrain chunk (64x64, full detail): %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0))
+			datas.append(s._compute_chunk(Vector2i(4 + i % 5, 4 + i / 5), 1, true))
+		print("chunk data (worker thread, full detail): %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0))
+		t0 = Time.get_ticks_usec()
+		for d in datas:
+			s._add_chunk(d)
+		print("chunk meshes (main thread): %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0))
 		t0 = Time.get_ticks_usec()
 		for i in 20:
 			s._build_collision(Vector2i(4 + i % 5, 4 + i / 5)).free()
 		print("collision chunk: %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0))
-		t0 = Time.get_ticks_usec()
-		var n := 0
-		for i in 20:
-			var tr := s._build_trees(Vector2i(4 + i % 5, 4 + i / 5))
-			if tr:
-				tr.free()
-				n += 1
-		print("tree chunk: %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0))
 		# fast straight line across the map, boosted up to 40 m/s
 		var st := car.get_state()
 		var p := Vector3(-900, 0, -300)

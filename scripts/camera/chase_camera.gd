@@ -22,6 +22,18 @@ extends Camera3D
 @export var shake_max_offset: float = 0.35
 @export var shake_max_roll: float = 0.05
 
+## Orbit: free rotation around the car (mouse right-drag, right stick, or a drag
+## on the right side of the touch screen). Eases back behind the car when let go,
+## unless locked (V / CAM).
+@export var orbit_return_delay := 1.2
+@export var orbit_return_speed := 2.5
+var orbit_yaw := 0.0
+var orbit_pitch := 0.0
+var orbit_locked := false
+var touch: TouchControls
+var _orbit_idle := 99.0
+var _mouse_orbit := false
+
 var _preset := 0
 var _yaw := 0.0
 var _focus := Vector3.ZERO
@@ -56,9 +68,25 @@ func snap() -> void:
 	_initialized = false
 
 
+func orbit(delta: Vector2) -> void:
+	orbit_yaw -= delta.x
+	orbit_pitch = clampf(orbit_pitch + delta.y, -0.35, 1.0)
+	_orbit_idle = 0.0
+
+
+func toggle_orbit_lock() -> bool:
+	orbit_locked = not orbit_locked
+	_orbit_idle = 0.0
+	return orbit_locked
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("camera_next"):
 		_preset = (_preset + 1) % presets.size()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_mouse_orbit = event.pressed
+	elif event is InputEventMouseMotion and _mouse_orbit:
+		orbit(event.relative * Vector2(0.006, 0.004))
 
 
 func _process(dt: float) -> void:
@@ -89,6 +117,20 @@ func _process(dt: float) -> void:
 		_focus = car_pos
 		_initialized = true
 
+	# orbit input: right stick and touch drags; ease back when idle
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if stick.length() > 0.2:
+		orbit(stick * Vector2(2.4, 1.4) * dt)
+	if touch:
+		var td := touch.consume_orbit()
+		if td != Vector2.ZERO:
+			orbit(td * Vector2(0.008, 0.005))
+	_orbit_idle += dt
+	if not orbit_locked and not _mouse_orbit and _orbit_idle > orbit_return_delay:
+		var k := 1.0 - exp(-orbit_return_speed * dt)
+		orbit_yaw = lerp_angle(orbit_yaw, 0.0, k)
+		orbit_pitch = lerpf(orbit_pitch, 0.0, k)
+
 	var follow := yaw_follow if target.grounded_count > 0 else air_yaw_follow
 	_yaw = lerp_angle(_yaw, target_yaw, 1.0 - exp(-follow * dt))
 
@@ -102,9 +144,12 @@ func _process(dt: float) -> void:
 	var p := presets[_preset]
 	var speed01 := clampf(absf(target.forward_speed) / target.tuning.max_speed, 0.0, 1.5)
 	var dist := p.x + speed_pullback * speed01
-	var dir := Vector3(sin(_yaw), 0.0, cos(_yaw))
-	var desired := _focus - dir * dist + Vector3.UP * p.y
-	var look_target := _focus + Vector3.UP * p.z + dir * look_ahead
+	var dir := Vector3(sin(_yaw + orbit_yaw), 0.0, cos(_yaw + orbit_yaw))
+	var elev := clampf(atan2(p.y, dist) + orbit_pitch, 0.05, 1.3)
+	var radius := Vector2(dist, p.y).length()
+	var desired := _focus - dir * radius * cos(elev) + Vector3.UP * radius * sin(elev)
+	var ahead := look_ahead * clampf(1.0 - absf(wrapf(orbit_yaw, -PI, PI)) / 0.6, 0.0, 1.0)
+	var look_target := _focus + Vector3.UP * p.z + Vector3(sin(_yaw), 0.0, cos(_yaw)) * ahead
 
 	# Wall avoidance.
 	var space := get_world_3d().direct_space_state

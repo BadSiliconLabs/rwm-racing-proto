@@ -19,7 +19,7 @@ func _enter_tree() -> void:
 	_action("toggle_pixel", [KEY_P], [], [], [])
 	_action("map", [KEY_M], [], [], [JOY_BUTTON_GUIDE])
 	_action("map_zoom", [KEY_Z], [], [], [])
-	_action("free_camera", [KEY_V], [], [], [JOY_BUTTON_LEFT_STICK])
+	_action("free_camera", [KEY_V], [], [], [JOY_BUTTON_LEFT_STICK])  # orbit lock
 	_action("reset_car", [KEY_R], [], [], [JOY_BUTTON_BACK])
 	_action("toggle_touch", [KEY_F2], [], [], [])
 	_action("toggle_debug", [KEY_F1], [], [], [])

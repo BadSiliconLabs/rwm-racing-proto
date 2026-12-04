@@ -554,6 +554,7 @@ def main():
                 k = idx + j if idx == 0 else idx - j
                 w = 1.0 - j / 8.0
                 y[k] += delta * w * w * (3 - 2 * w)
+    net.smooth_profiles(all_chains, node_h)
     junction_shapes, junc_json = [], []
     for g, centre in clusters.items():
         if g not in node_h:

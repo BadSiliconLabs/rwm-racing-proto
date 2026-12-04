@@ -96,7 +96,7 @@ func _draw() -> void:
 	var lamps := [
 		["FUEL", Color(1.0, 0.65, 0.1), vehicle.condition.fuel < 3.0],
 		["TEMP", Color(1.0, 0.2, 0.15), vehicle.condition.is_overheating()],
-		["ENG", Color(1.0, 0.65, 0.1), vehicle.limp or vehicle.condition.part("engine") < 0.5],
+		["ENG", Color(1.0, 0.65, 0.1), vehicle.limp],
 		["LGT", Color(0.3, 0.9, 0.4), vehicle.lights_on],
 		["H2O", Color(0.3, 0.6, 1.0), vehicle.water_depth > 0.3],
 	]

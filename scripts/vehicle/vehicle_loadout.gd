@@ -6,7 +6,7 @@ extends RefCounted
 const UPGRADES := {
 	"all_terrain": {"name": "All-terrain tyres", "desc": "More grip and less drag off the asphalt. Slightly less grip on it."},
 	"lift_kit": {"name": "Lift kit", "desc": "Taller, softer suspension. Clears rocks and survives hard landings."},
-	"snorkel": {"name": "Snorkel", "desc": "Raised air intake. Wade through deep river channels without flooding the engine."},
+	"snorkel": {"name": "Snorkel", "desc": "Raised air intake. Wade through deep river channels at a decent pace."},
 	"light_bar": {"name": "Roof light bar", "desc": "A long-range light on the roof for night and fog."},
 }
 

@@ -127,8 +127,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] Dust puffs have a hard flat bottom where they cut into the ground (needs soft particles).
 - [ ] The hamlet is sparse; houses that would touch the curving road are moved back or dropped.
 - [ ] The monolith sits at the edge of the magredi, so the nearby ground is mostly fields.
-- [ ] Part damage is paused because it didn't feel good. It needs a redesign before switching it
-      back on (`damage_enabled` in the tuning). Engine flooding in deep water is still active.
+- [ ] Part damage is switched off because it didn't feel good. It needs a redesign before
+      switching it back on (`damage_enabled` in the tuning). Engine flooding was removed; deep
+      water only slows a car without the snorkel.
 - [ ] Junction patches are convex polygons. Kerb radii and give-way lines come later.
 - [ ] Hairpins compressed at 1:10 can leave the upper leg's edge slightly raised over the lower one;
       they need retaining walls.

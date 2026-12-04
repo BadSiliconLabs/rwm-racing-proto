@@ -24,7 +24,6 @@ var camera: ChaseCamera
 var radio: CarRadio
 var car: ArcadeVehicle
 var pixel_mode := true
-var free_cam: FreeCamera
 
 var _stopped_in_shop := 0.0
 var _shop_open_done := false
@@ -77,9 +76,7 @@ func _ready() -> void:
 	camera.bind(car)
 	camera.make_current()
 
-	free_cam = FreeCamera.new()
-	free_cam.name = "FreeCamera"
-	world_root.add_child(free_cam)
+	camera.touch = touch
 	map_view.world = world
 	map_view.vehicle = car
 	map_view.landmarks = landmarks
@@ -145,23 +142,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func toggle_free_camera() -> void:
-	var provider := car.get_node("LocalInput") as LocalInputProvider
-	if free_cam.active:
-		free_cam.exit()
-		camera.make_current()
-		camera.snap()
-		streamer.view_anchor = null
-		provider.enabled = true
-		touch.buttons_only = false
-		dashboard.visible = true
-		dashboard.lcd_message("CAMERA\nback to the car", 1.5)
-	else:
-		free_cam.enter(camera)
-		streamer.view_anchor = free_cam
-		provider.enabled = false
-		touch.buttons_only = true
-		dashboard.visible = false
-
+	var locked := camera.toggle_orbit_lock()
+	dashboard.lcd_message("CAMERA LOCKED\nangle stays put" if locked else "CAMERA FOLLOWS\nback behind the car", 2.0)
 
 
 func _process(_dt: float) -> void:
@@ -205,7 +187,5 @@ func _physics_process(dt: float) -> void:
 
 
 func _on_part_damaged(part: String, amount: float) -> void:
-	if part == "engine" and car.condition.flooded:
-		dashboard.lcd_message("ENGINE FLOODED\nlimp to the workshop", 5.0)
-	elif amount > 0.06:
+	if car.tuning.damage_enabled and amount > 0.06:
 		dashboard.lcd_message("%s DAMAGED\n%d%%" % [part.to_upper(), int(car.condition.part(part) * 100)], 3.0)

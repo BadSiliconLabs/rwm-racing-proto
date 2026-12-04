@@ -74,7 +74,7 @@ extends Resource
 @export var offroad_grip_blend: float = 0.0      ## 0 = stock tyres, 1 = off-road grip equals asphalt
 @export var offroad_drag_mult: float = 1.0       ## multiplier on surface rolling resistance off-road
 @export var onroad_grip_mult: float = 1.0        ## chunky tyres give a little grip away on asphalt
-@export var flood_depth: float = 0.55            ## water depth (m) that floods the engine
+@export var flood_depth: float = 0.55            ## water deeper than this (m) makes the engine struggle
 @export var water_drag: float = 0.9              ## 1/s of speed-proportional drag per metre of water depth
 
 @export_group("Wind")

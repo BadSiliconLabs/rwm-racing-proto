@@ -46,7 +46,12 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 - **Local relief is softened.** Distances are 1:10 but heights 1:4, so slopes would otherwise
   be 2.5x too steep. The elevation model is also cleaned of buildings and canopy, with no
   high-frequency noise.
-- The terrain streams in 128 m chunks with 3 levels of detail and a per-frame build budget.
+- **Roads have their own smooth collision** matching the visible surface, with sloped gravel
+  shoulders, so the car drives on the road you see. Road height profiles get a final smoothing
+  pass that keeps bridge decks, fords and junction heights.
+- The terrain streams in 128 m chunks; chunk data is built on worker threads, so streaming
+  doesn't stutter.
+- Terrain chunks are 128 m with 3 levels of detail and a per-frame build budget.
   Physics exists only around the car, and trees have collision.
 - Surface types change grip, rolling resistance and dust: asphalt, gravel, magredi, fields,
   grass, woods, town, tracks, water and deep water.
@@ -54,13 +59,12 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 **Orsetto**
 - An unbranded lookalike of a '90s city car. It's light, tall and underpowered, with visible body
   roll. Top speed is about 120 km/h.
-- **Damage by part** is implemented but **paused** (`damage_enabled = false` in
-  `resources/orsetto_tuning.tres`). When on, crashes, hard landings and rough ground wear the
-  tyres, suspension, radiator, engine and lights. Engine flooding in deep water stays on.
+- **Damage by part** is implemented but **switched off** (`damage_enabled = false` in
+  `resources/orsetto_tuning.tres`). There is no engine flooding either: water deeper than the air
+  intake just makes the engine struggle (very slow) until you fit the snorkel.
 - **Fuel:** a 20-litre tank lasts about 12 minutes of full throttle.
-- **Limp mode:** with no fuel or a dead or flooded engine, the car still crawls at about
-  15 km/h. There is never a game over.
-- **Water:** the car wades at reduced speed. Deep channels flood a stock engine.
+- **Limp mode:** with no fuel, the car still crawls at about 15 km/h. There is never a game over.
+- **Water:** the car wades at reduced speed. Deep channels need the snorkel to cross at a decent pace.
 - **Upgrades, fitted at the workshop:** all-terrain tyres, a lift kit, a snorkel and a roof light
   bar. Each changes the handling data and appears on the model.
 
@@ -83,9 +87,9 @@ north-east wind that pushes the car, especially in the air.
 **Activities:** timed runs and ghost cars. Drop a START flag anywhere, then a FINISH flag; drive
 out of the start ring to begin. The best run is saved and replayed as a ghost.
 
-**Map and free camera:** a paper-style map shows your car, the petrol station and workshop, your
-run flags, and the strange places once you've been near them. The free camera flies anywhere
-while the car stands still.
+**Map and orbit camera:** a paper-style map shows your car, the petrol station and workshop, your
+run flags, and the strange places once you've been near them. The camera orbits freely around the
+car while you drive and eases back behind it when you let go, unless you lock the angle.
 
 **Look:** low-poly, rendered at one third resolution, with a limited-palette dither shader
 (toggle with P).
@@ -102,7 +106,7 @@ while the car stands still.
 | Timed-run flag | T | Y | FLAG |
 | Close workshop | E | Start | Drive out |
 | Map (Z: zoom) | M | Guide | MAP (double-tap: zoom) |
-| Free camera | V (WASD, Q/E, Shift, right-drag look) | L3 (sticks, triggers) | CAM (drag left: move, right: look) |
+| Orbit camera around the car | hold right mouse + drag (V locks the angle) | right stick (L3 locks) | drag on the right side (CAM locks) |
 | Reset car | R | Back | RESET |
 | Camera | C | R3 | |
 | Pixel shader on/off | P | | |

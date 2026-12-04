@@ -8,17 +8,20 @@ class_name RoadNetwork
 extends Node3D
 
 const REGION := 512.0
-const LIFT_ROAD := 0.07
-const LIFT_TRACK := 0.05
-const LIFT_JUNCTION := 0.1
+const LIFT_ROAD := 0.05
+const LIFT_TRACK := 0.04
+const LIFT_JUNCTION := 0.07
 const MARKED := ["motorway", "trunk", "primary", "secondary"]
 const PIER_SPACING := 14.0
+const SHOULDER := 1.1        ## sloped gravel strip outside the asphalt (m)
+const SHOULDER_DROP := 0.14  ## how far it slopes down to meet the ground
 
 var world: SliceWorld
 var junctions: Array = []
 var _junction_grid := {}     # Vector2i(cell 32 m) -> [junction]
 var _mats := {}
 var _tools := {}             # "rx,rz|mat" -> SurfaceTool
+var _faces := {}             # "rx,rz|surface" -> PackedVector3Array (collision)
 
 
 func build(w: SliceWorld) -> void:
@@ -45,6 +48,19 @@ func build(w: SliceWorld) -> void:
 		mi.material_override = _mats[key.split("|")[1]]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+	# The car drives on exactly the surface it sees: smooth road collision per
+	# region (the graded ground under the road sits a few cm lower).
+	for key in _faces:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.set_meta("surface_id", int(key.split("|")[1]))
+		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
+		shape.set_faces(_faces[key])
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		body.add_child(cs)
+		add_child(body)
 
 
 # --- helpers -------------------------------------------------------------------------
@@ -55,6 +71,15 @@ func _tool(at: Vector3, mat: String) -> SurfaceTool:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_tools[key] = st
 	return _tools[key]
+
+
+func _add_faces(at: Vector3, surface: int, tris: Array) -> void:
+	var key := "%d,%d|%d" % [int(floor((at.x + world.half) / REGION)), int(floor((at.z + world.half) / REGION)), surface]
+	if not _faces.has(key):
+		_faces[key] = PackedVector3Array()
+	var arr: PackedVector3Array = _faces[key]
+	arr.append_array(PackedVector3Array(tris))
+	_faces[key] = arr
 
 
 func _near_junction(p: Vector3, extra: float) -> bool:
@@ -108,6 +133,40 @@ func _add_road(r: Dictionary) -> void:
 		if no_marks[i] == 1 or _near_junction(pts[i], 3.0):
 			m = 0.0
 		mark.append(m)
+	var surface := Surfaces.TRACK if track else Surfaces.ASPHALT
+	var tris := []
+	for i in range(1, n):
+		tris.append_array([left[i - 1], right[i - 1], right[i], left[i - 1], right[i], left[i]])
+	_add_faces(pts[n / 2], surface, tris)
+	# shoulders: a gentle slope from the road edge down to the ground, so a wheel
+	# leaving the asphalt rolls off instead of dropping off a step
+	if not track:
+		var stri := []
+		var sst := _tool(pts[n / 2], "shoulder")
+		var bridged := PackedByteArray()
+		bridged.resize(n)
+		for b in r.get("br", []):
+			for i in range(int(b[0]), int(b[1]) + 1):
+				bridged[clampi(i, 0, n - 1)] = 1
+		for i in range(1, n):
+			if bridged[i] == 1 or bridged[i - 1] == 1:
+				continue
+			for side in [-1.0, 1.0]:
+				var e0: Vector3 = left[i - 1] if side < 0 else right[i - 1]
+				var e1: Vector3 = left[i] if side < 0 else right[i]
+				var o0 := (e0 - pts[i - 1]).normalized() * SHOULDER + Vector3(0, -SHOULDER_DROP, 0)
+				var o1 := (e1 - pts[i]).normalized() * SHOULDER + Vector3(0, -SHOULDER_DROP, 0)
+				o0.y = -SHOULDER_DROP
+				o1.y = -SHOULDER_DROP
+				var q := [e0, e1, e1 + o1, e0, e1 + o1, e0 + o0]
+				stri.append_array(q)
+				for k in 6:
+					sst.set_color(Color(0, 0, 0))
+					sst.set_normal(Vector3.UP)
+					var pq: Vector3 = q[k]
+					sst.set_uv(Vector2(pq.x, pq.z) / 3.0)
+					sst.add_vertex(pq)
+		_add_faces(pts[n / 2], Surfaces.TRACK, stri)
 	for i in range(1, n):
 		var quad := [[left[i - 1], 0.0, v[i - 1], mark[i - 1]], [right[i - 1], 1.0, v[i - 1], mark[i - 1]], [right[i], 1.0, v[i], mark[i]],
 				[left[i - 1], 0.0, v[i - 1], mark[i - 1]], [right[i], 1.0, v[i], mark[i]], [left[i], 0.0, v[i], mark[i]]]
@@ -134,14 +193,17 @@ func _add_junction(j: Dictionary) -> void:
 		for i in 18:
 			var a0 := TAU * i / 18
 			ring.append(c + Vector3(cos(a0) * radius, -0.03, sin(a0) * radius))
+	var tris := []
 	for i in ring.size():
 		var p0 := ring[i]
 		var p1 := ring[(i + 1) % ring.size()]
+		tris.append_array([c, p0, p1])
 		for q in [c, p0, p1]:
 			st.set_color(Color(0, 0, 0))
 			st.set_normal(Vector3.UP)
 			st.set_uv(Vector2(q.x, q.z) / 4.0)
 			st.add_vertex(q)
+	_add_faces(c, Surfaces.ASPHALT, tris)
 
 
 # --- bridges -----------------------------------------------------------------------------
@@ -158,7 +220,6 @@ func _add_bridge(left: Array[Vector3], right: Array[Vector3], centre: Array[Vect
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var thick := 0.9
 	var down := Vector3(0, -thick, 0)
-	var deck_faces := PackedVector3Array()
 	for i in range(a + 1, b + 1):
 		var l0 := left[i - 1]
 		var l1 := left[i]
@@ -168,8 +229,6 @@ func _add_bridge(left: Array[Vector3], right: Array[Vector3], centre: Array[Vect
 		_quad(st, l0, l1, l1 + down, l0 + down)
 		_quad(st, r1, r0, r0 + down, r1 + down)
 		_quad(st, l0 + down, l1 + down, r1 + down, r0 + down)
-		# deck top for collision
-		deck_faces.append_array([l0, r0, r1, l0, r1, l1])
 	# railings: posts every 2 m and a top rail on both sides
 	for side in [left, right]:
 		for i in range(a, b + 1):
@@ -205,12 +264,6 @@ func _add_bridge(left: Array[Vector3], right: Array[Vector3], centre: Array[Vect
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.set_meta("surface_id", Surfaces.ASPHALT)
-	var shape := ConcavePolygonShape3D.new()
-	shape.backface_collision = true
-	shape.set_faces(deck_faces)
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
 	for side in [left, right]:
 		for i in range(a + 1, b + 1):
 			var p0: Vector3 = side[i - 1]
@@ -268,6 +321,7 @@ void fragment() {
 	_mats["plain"] = _shader_mat(sh, asphalt, null, false)
 	_mats["patch"] = _shader_mat(sh, _asphalt_texture(false), null, false)
 	_mats["track"] = _shader_mat(sh, _track_texture(), null, false)
+	_mats["shoulder"] = _shader_mat(sh, _shoulder_texture(), null, false)
 	var concrete := StandardMaterial3D.new()
 	concrete.albedo_color = Color(0.68, 0.67, 0.63)
 	concrete.roughness = 0.95
@@ -313,6 +367,17 @@ func _marking_texture() -> ImageTexture:
 		if y < h / 2:
 			for x in [w / 2 - 1, w / 2]:
 				img.set_pixel(x, y, paint)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _shoulder_texture() -> ImageTexture:
+	var img := Image.create(32, 32, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	for y in 32:
+		for x in 32:
+			img.set_pixel(x, y, Color(0.6, 0.57, 0.5) * (0.85 + rng.randf() * 0.25))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 

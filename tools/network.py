@@ -280,6 +280,8 @@ def road_profile(chain, crossings, terrain, level_ext, wet, shingle, spacing):
     sh_p = sample(shingle.astype(np.float32), xs, ys, spacing, order=0) > 0.5
     bridges, fords = [], []
     n = len(pts)
+    lo = np.full(n, -np.inf)          # hard limits kept through the final smoothing
+    hi = np.full(n, np.inf)
     for i0, i1 in crossings:
         seg = slice(i0, i1 + 1)
         wet_len = wet_p[seg].sum() * 2.0
@@ -294,6 +296,7 @@ def road_profile(chain, crossings, terrain, level_ext, wet, shingle, spacing):
             span = np.arange(a, b + 1)
             t = (span - a) / max(1, b - a)
             prof[span] = deck + np.sin(t * np.pi) * min(1.2, (b - a) * 2.0 * 0.008)
+            lo[span] = max_level + 2.6
             # approach ramps (7 %) down to the original road
             for direction, start in ((-1, a), (1, b)):
                 k = start + direction
@@ -310,23 +313,56 @@ def road_profile(chain, crossings, terrain, level_ext, wet, shingle, spacing):
             target = min_level - 0.15
             core = np.arange(i0, i1 + 1)
             prof[core] = np.minimum(prof[core], target)
+            hi[core] = min_level - 0.08
             for direction, start in ((-1, i0), (1, i1)):
-                for j in range(1, 7):
+                for j in range(1, 13):
                     k = start + direction * j
                     if 0 <= k < n:
-                        w = j / 7.0
+                        w = j / 13.0
                         w = w * w * (3 - 2 * w)
                         prof[k] = min(prof[k], target * (1 - w) + prof[k] * w)
             fords.append([int(i0), int(i1)])
     # outside crossings a road never sits below nearby water (it would flood itself)
     crossing = np.zeros(n, bool)
     for a, b in bridges + fords:
-        crossing[max(0, a - 7):min(n, b + 8)] = True
+        crossing[max(0, a - 16):min(n, b + 17)] = True
     near_water = (lvl > -999) & ~crossing
     prof = np.where(near_water, np.maximum(prof, lvl + 0.3), prof)
+    lo = np.where(near_water, np.maximum(lo, lvl + 0.25), lo)
     chain["y"] = prof
+    chain["lo"] = lo
+    chain["hi"] = hi
     chain["bridges"] = bridges
     chain["fords"] = fords
+
+
+def smooth_profiles(chains, node_h, passes=10, sigma=2.5):
+    """Final pass: remove kinks from every road's height profile (they read as
+    jolts in the car) while keeping bridge decks above water, fords under it,
+    roads above nearby rivers, and junction heights."""
+    for c in chains:
+        y = np.asarray(c["y"], dtype=np.float64)
+        lo, hi = c.get("lo"), c.get("hi")
+        if len(y) < 5:
+            continue
+        ends = []
+        for g, idx in ((c.get("start"), 0), (c.get("end"), len(y) - 1)):
+            if g is not None and g in node_h:
+                ends.append((idx, node_h[g]))
+        for _ in range(passes):
+            y = ndimage.gaussian_filter1d(y, sigma, mode="nearest")
+            if lo is not None:
+                y = np.maximum(y, lo)
+            if hi is not None:
+                y = np.minimum(y, hi)
+            # junction ends meet the junction height, blended in over ~16 m
+            for idx, hv in ends:
+                delta = hv - y[idx]
+                for j in range(min(9, len(y))):
+                    k = idx + j if idx == 0 else idx - j
+                    w = 1.0 - j / 9.0
+                    y[k] += delta * w * w * (3 - 2 * w)
+        c["y"] = y
 
 
 def reconcile_junctions(chains, junctions):

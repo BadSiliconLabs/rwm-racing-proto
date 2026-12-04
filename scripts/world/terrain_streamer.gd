@@ -1,32 +1,41 @@
 ## Streams the slice around one or more anchors (usually the cars).
-##  * visual chunks (terrain mesh + water + trees) with 3 levels of detail,
-##    built a few per frame, nearest first;
-##  * collision chunks (heightmap + tree trunks) only right around each anchor,
-##    built immediately so a car can never outrun its ground.
+##  * visual chunks (terrain mesh + water + trees) with 3 levels of detail.
+##    Their vertex data is computed on worker threads; the main thread only
+##    turns finished data into meshes, so streaming doesn't stutter.
+##  * collision chunks (heightmap + tree trunks) around each anchor. The ring
+##    the car is on is always present; the next ring is pre-built one chunk
+##    per physics frame so the car never waits for its ground.
 class_name TerrainStreamer
 extends Node3D
 
 @export var chunk_cells: int = 64          ## height cells per chunk side (64 * 2 m = 128 m)
 @export var visible_rings: int = 5         ## chunks around the anchor that are drawn
 @export var tree_rings: int = 3            ## chunks around the anchor that show trees
-@export var collision_rings: int = 1       ## chunks around each anchor with physics
-@export var build_budget_ms: float = 3.0   ## per frame; at least one chunk is built when queued
+@export var collision_rings: int = 1       ## chunks around each anchor that must have physics
+@export var prefetch_rings: int = 2        ## physics chunks built ahead of time, one per frame
+@export var max_tasks: int = 3             ## chunk builds running on worker threads at once
+@export var adds_per_frame: int = 2        ## finished chunks turned into meshes per frame
 
 var world: SliceWorld
 var anchors: Array[Node3D] = []
-## What the visual chunks follow (the active camera's subject); defaults to anchors[0].
+## What the visual chunks follow (the camera's subject); defaults to anchors[0].
 var view_anchor: Node3D
 
 var _chunks_per_side: int
 var _chunk_size: float
-var _visual := {}        # Vector2i -> {node, lod}
-var _collision := {}     # Vector2i -> StaticBody3D
+var _visual := {}        # Vector2i -> {node, lod, trees}
+var _collision := {}     # Vector2i -> {body: StaticBody3D}
 var _tree_buckets := {}  # Vector2i -> PackedFloat32Array (x, z, kind, scale)
 var _terrain_mat: ShaderMaterial
 var _water_mat: ShaderMaterial
 var _tree_meshes := {}   # kind -> Mesh
+var _trunk_shape: CylinderShape3D
 var _center := Vector2i(-999, -999)
+var _wanted := {}        # Vector2i -> ring
 var _queue: Array[Vector2i] = []
+var _tasks := {}         # task id -> [cc, lod, trees]
+var _done: Array = []    # finished chunk data waiting to be added
+var _mutex := Mutex.new()
 
 
 func setup(w: SliceWorld) -> void:
@@ -36,14 +45,24 @@ func setup(w: SliceWorld) -> void:
 	_make_materials()
 	_make_tree_meshes()
 	_bucket_trees()
+	_trunk_shape = CylinderShape3D.new()
+	_trunk_shape.radius = 0.3
+	_trunk_shape.height = 4.0
 
 
-## Build everything around a point synchronously (loading screen / spawn).
+## Build everything around a point synchronously (loading / spawn / teleport).
 func prime(pos: Vector3) -> void:
 	_update_center(pos, true)
-	while not _queue.is_empty():
-		_build_next()
-	_update_collision()
+	for cc in _queue:
+		var ring: int = _wanted[cc]
+		_add_chunk(_compute_chunk(cc, _lod_for(ring), ring <= tree_rings))
+	_queue.clear()
+	_update_collision(true, pos)
+
+
+func _exit_tree() -> void:
+	for id in _tasks:
+		WorkerThreadPool.wait_for_task_completion(id)
 
 
 func _process(_dt: float) -> void:
@@ -52,16 +71,42 @@ func _process(_dt: float) -> void:
 	var a: Node3D = view_anchor if is_instance_valid(view_anchor) else anchors[0]
 	if is_instance_valid(a):
 		_update_center(a.global_position, false)
-	var t0 := Time.get_ticks_usec()
-	while not _queue.is_empty():
-		_build_next()
-		if (Time.get_ticks_usec() - t0) / 1000.0 > build_budget_ms:
-			break
+	# collect finished background builds
+	for id in _tasks.keys():
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+			_tasks.erase(id)
+	# start new builds, nearest first
+	while _tasks.size() < max_tasks and not _queue.is_empty():
+		var cc: Vector2i = _queue.pop_front()
+		if not _wanted.has(cc):
+			continue
+		var ring: int = _wanted[cc]
+		var lod := _lod_for(ring)
+		var trees := ring <= tree_rings
+		var id := WorkerThreadPool.add_task(_build_task.bind(cc, lod, trees), false, "chunk")
+		_tasks[id] = [cc, lod, trees]
+	# add a few finished chunks to the scene
+	_mutex.lock()
+	var ready := _done.slice(0, adds_per_frame)
+	_done = _done.slice(adds_per_frame)
+	_mutex.unlock()
+	for data in ready:
+		var cc: Vector2i = data.cc
+		if _wanted.has(cc) and _lod_for(_wanted[cc]) == data.lod:
+			_add_chunk(data)
 
 
 func _physics_process(_dt: float) -> void:
 	if world != null:
-		_update_collision()
+		_update_collision(false, Vector3.ZERO)
+
+
+func _build_task(cc: Vector2i, lod: int, trees: bool) -> void:
+	var data := _compute_chunk(cc, lod, trees)
+	_mutex.lock()
+	_done.append(data)
+	_mutex.unlock()
 
 
 # =============================================================================
@@ -86,218 +131,236 @@ func _update_center(pos: Vector3, force: bool) -> void:
 	if c == _center and not force:
 		return
 	_center = c
-	var wanted := {}
+	_wanted.clear()
 	for dz in range(-visible_rings, visible_rings + 1):
 		for dx in range(-visible_rings, visible_rings + 1):
 			var cc := c + Vector2i(dx, dz)
 			if _valid(cc):
-				wanted[cc] = maxi(absi(dx), absi(dz))
-	# drop far chunks
+				_wanted[cc] = maxi(absi(dx), absi(dz))
 	for cc in _visual.keys():
-		if not wanted.has(cc):
+		if not _wanted.has(cc):
 			(_visual[cc].node as Node).queue_free()
 			_visual.erase(cc)
-	# queue new chunks / LOD changes, nearest first
 	_queue.clear()
-	var keys := wanted.keys()
-	keys.sort_custom(func(a, b): return wanted[a] < wanted[b])
+	var keys := _wanted.keys()
+	keys.sort_custom(func(a, b): return _wanted[a] < _wanted[b])
 	for cc in keys:
-		var ring: int = wanted[cc]
+		var ring: int = _wanted[cc]
 		var lod := _lod_for(ring)
 		var trees := ring <= tree_rings
 		if not _visual.has(cc) or _visual[cc].lod != lod or _visual[cc].trees != trees:
 			_queue.append(cc)
 
 
-func _build_next() -> void:
-	var cc: Vector2i = _queue.pop_front()
-	var ring := maxi(absi(cc.x - _center.x), absi(cc.y - _center.y))
-	if ring > visible_rings:
-		return
-	var lod := _lod_for(ring)
-	var with_trees := ring <= tree_rings
-	var node := Node3D.new()
-	node.name = "Chunk_%d_%d" % [cc.x, cc.y]
-	node.add_child(_build_terrain_mesh(cc, lod))
-	var wmesh := _build_water_mesh(cc, lod)
-	if wmesh:
-		node.add_child(wmesh)
-	if with_trees:
-		var t := _build_trees(cc)
-		if t:
-			node.add_child(t)
-	add_child(node)
-	if _visual.has(cc):
-		(_visual[cc].node as Node).queue_free()
-	_visual[cc] = {"node": node, "lod": lod, "trees": with_trees}
-
-
-# --- terrain mesh ----------------------------------------------------------------
-func _build_terrain_mesh(cc: Vector2i, step: int) -> MeshInstance3D:
+# --- background: pure data, no scene access ------------------------------------------
+func _compute_chunk(cc: Vector2i, step: int, with_trees: bool) -> Dictionary:
+	var g := world.grid
+	var hts := world.heights
+	var wat := world.water
+	var sp := world.spacing
+	var half := world.half
 	var n := chunk_cells / step + 1
+	var ix0 := cc.x * chunk_cells
+	var iz0 := cc.y * chunk_cells
+	var gmax := g - 1
+	# --- terrain vertices + normals (direct array reads, clamped indices) ---
 	var verts := PackedVector3Array()
 	verts.resize(n * n + 4 * n)
 	var normals := PackedVector3Array()
 	normals.resize(n * n + 4 * n)
-	var ix0 := cc.x * chunk_cells
-	var iz0 := cc.y * chunk_cells
-	var sp := world.spacing
 	var i := 0
 	for z in n:
+		var gz := mini(iz0 + z * step, gmax)
+		var zl := maxi(gz - step, 0) * g
+		var zh := mini(gz + step, gmax) * g
+		var row := gz * g
 		for x in n:
-			var gx := ix0 + x * step
-			var gz := iz0 + z * step
-			verts[i] = Vector3(gx * sp - world.half, world.h_at_index(gx, gz), gz * sp - world.half)
-			var dhx := world.h_at_index(gx + step, gz) - world.h_at_index(gx - step, gz)
-			var dhz := world.h_at_index(gx, gz + step) - world.h_at_index(gx, gz - step)
+			var gx := mini(ix0 + x * step, gmax)
+			verts[i] = Vector3(gx * sp - half, hts[row + gx], gz * sp - half)
+			var dhx := hts[row + mini(gx + step, gmax)] - hts[row + maxi(gx - step, 0)]
+			var dhz := hts[zh + gx] - hts[zl + gx]
 			normals[i] = Vector3(-dhx, 2.0 * step * sp, -dhz).normalized()
 			i += 1
 	var idx := PackedInt32Array()
+	idx.resize((n - 1) * (n - 1) * 6)
+	var k := 0
 	for z in n - 1:
 		for x in n - 1:
 			var a := z * n + x
-			idx.append_array([a, a + 1, a + n, a + 1, a + n + 1, a + n])
+			idx[k] = a
+			idx[k + 1] = a + 1
+			idx[k + 2] = a + n
+			idx[k + 3] = a + 1
+			idx[k + 4] = a + n + 1
+			idx[k + 5] = a + n
+			k += 6
 	# skirts hide cracks between different LODs
-	var edges := [
-		range(0, n),                                  # top row
-		range(n * (n - 1), n * n),                    # bottom row
-		range(0, n * n, n),                           # left column
-		range(n - 1, n * n, n),                       # right column
-	]
 	var base := n * n
-	for e in edges:
-		var list: Array = Array(e)
-		for k in list.size():
-			var v: Vector3 = verts[list[k]]
-			verts[base + k] = v - Vector3(0, 3.0, 0)
-			normals[base + k] = normals[list[k]]
-		for k in list.size() - 1:
-			var a: int = list[k]
-			var b: int = list[k + 1]
-			idx.append_array([a, b, base + k, b, base + k + 1, base + k])
-			idx.append_array([a, base + k, b, b, base + k, base + k + 1])
-		base += list.size()
+	for e in 4:
+		for j in n:
+			var src: int
+			match e:
+				0: src = j
+				1: src = n * (n - 1) + j
+				2: src = j * n
+				_: src = j * n + n - 1
+			verts[base + j] = verts[src] - Vector3(0, 3.0, 0)
+			normals[base + j] = normals[src]
+			if j < n - 1:
+				var nxt: int
+				match e:
+					0: nxt = j + 1
+					1: nxt = n * (n - 1) + j + 1
+					2: nxt = (j + 1) * n
+					_: nxt = (j + 1) * n + n - 1
+				idx.append_array([src, nxt, base + j, nxt, base + j + 1, base + j])
+				idx.append_array([src, base + j, nxt, nxt, base + j, base + j + 1])
+		base += n
+	# --- water: quads where any corner has a water level ---
+	var wverts := PackedVector3Array()
+	var wcols := PackedColorArray()
+	for z in range(0, chunk_cells, step):
+		for x in range(0, chunk_cells, step):
+			var x0 := mini(ix0 + x, gmax)
+			var x1 := mini(ix0 + x + step, gmax)
+			var z0 := mini(iz0 + z, gmax)
+			var z1 := mini(iz0 + z + step, gmax)
+			var l00 := wat[z0 * g + x0]
+			var l10 := wat[z0 * g + x1]
+			var l11 := wat[z1 * g + x1]
+			var l01 := wat[z1 * g + x0]
+			var wet := int(l00 > -999.0) + int(l10 > -999.0) + int(l11 > -999.0) + int(l01 > -999.0)
+			if wet == 0:
+				continue
+			var avg := (maxf(l00, 0.0) * float(l00 > -999.0) + maxf(l10, 0.0) * float(l10 > -999.0) + maxf(l11, 0.0) * float(l11 > -999.0) + maxf(l01, 0.0) * float(l01 > -999.0)) / wet
+			if l00 <= -999.0: l00 = avg
+			if l10 <= -999.0: l10 = avg
+			if l11 <= -999.0: l11 = avg
+			if l01 <= -999.0: l01 = avg
+			var q0 := Vector3(x0 * sp - half, l00, z0 * sp - half)
+			var q1 := Vector3(x1 * sp - half, l10, z0 * sp - half)
+			var q2 := Vector3(x1 * sp - half, l11, z1 * sp - half)
+			var q3 := Vector3(x0 * sp - half, l01, z1 * sp - half)
+			var c0 := Color(clampf((l00 - hts[z0 * g + x0]) * 0.5, 0.0, 1.0), 0, 0)
+			var c1 := Color(clampf((l10 - hts[z0 * g + x1]) * 0.5, 0.0, 1.0), 0, 0)
+			var c2 := Color(clampf((l11 - hts[z1 * g + x1]) * 0.5, 0.0, 1.0), 0, 0)
+			var c3 := Color(clampf((l01 - hts[z1 * g + x0]) * 0.5, 0.0, 1.0), 0, 0)
+			wverts.append_array([q0, q1, q2, q0, q2, q3])
+			wcols.append_array([c0, c1, c2, c0, c2, c3])
+	# --- trees: instance transforms per kind ---
+	var tree_xf := {}
+	if with_trees and _tree_buckets.has(cc):
+		var t: PackedFloat32Array = _tree_buckets[cc]
+		for j in range(0, t.size(), 4):
+			var kind := int(t[j + 2])
+			if not tree_xf.has(kind):
+				tree_xf[kind] = []
+			var x := t[j]
+			var zz := t[j + 1]
+			var s := t[j + 3]
+			var yaw := fmod(x * 12.9898 + zz * 78.233, TAU)
+			tree_xf[kind].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, world.height_at(x, zz) - 0.2, zz)))
+	return {"cc": cc, "lod": step, "trees": with_trees, "verts": verts, "normals": normals, "idx": idx,
+			"wverts": wverts, "wcols": wcols, "tree_xf": tree_xf}
+
+
+# --- main thread: make meshes from finished data ---------------------------------------
+func _add_chunk(d: Dictionary) -> void:
+	var cc: Vector2i = d.cc
+	var node := Node3D.new()
+	node.name = "Chunk_%d_%d" % [cc.x, cc.y]
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_INDEX] = idx
+	arrays[Mesh.ARRAY_VERTEX] = d.verts
+	arrays[Mesh.ARRAY_NORMAL] = d.normals
+	arrays[Mesh.ARRAY_INDEX] = d.idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = _terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if step > 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	return mi
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if d.lod == 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(mi)
+	if not (d.wverts as PackedVector3Array).is_empty():
+		var wa := []
+		wa.resize(Mesh.ARRAY_MAX)
+		wa[Mesh.ARRAY_VERTEX] = d.wverts
+		wa[Mesh.ARRAY_COLOR] = d.wcols
+		var wm := ArrayMesh.new()
+		wm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, wa)
+		var wmi := MeshInstance3D.new()
+		wmi.mesh = wm
+		wmi.material_override = _water_mat
+		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(wmi)
+	for kind in d.tree_xf:
+		var list: Array = d.tree_xf[kind]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _tree_meshes[kind]
+		mm.instance_count = list.size()
+		for j in list.size():
+			mm.set_instance_transform(j, list[j])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		node.add_child(mmi)
+	add_child(node)
+	if _visual.has(cc):
+		(_visual[cc].node as Node).queue_free()
+	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees}
 
 
-func _build_water_mesh(cc: Vector2i, step: int) -> MeshInstance3D:
-	var ix0 := cc.x * chunk_cells
-	var iz0 := cc.y * chunk_cells
-	var sp := world.spacing
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	for z in range(0, chunk_cells, step):
-		for x in range(0, chunk_cells, step):
-			var c := [Vector2i(ix0 + x, iz0 + z), Vector2i(ix0 + x + step, iz0 + z), Vector2i(ix0 + x + step, iz0 + z + step), Vector2i(ix0 + x, iz0 + z + step)]
-			var lv := []
-			var sum := 0.0
-			var wet := 0
-			for p in c:
-				var w := world.water_at_index(p.x, p.y)
-				lv.append(w)
-				if w > -999.0:
-					sum += w
-					wet += 1
-			if wet == 0:
-				continue
-			var avg := sum / wet
-			var q := []
-			var dc := []
-			for k in 4:
-				var p: Vector2i = c[k]
-				var y: float = lv[k] if lv[k] > -999.0 else avg
-				q.append(Vector3(p.x * sp - world.half, y, p.y * sp - world.half))
-				# water depth at this vertex drives colour and opacity
-				dc.append(Color(clampf((y - world.h_at_index(p.x, p.y)) / 2.0, 0.0, 1.0), 0, 0))
-			verts.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
-			cols.append_array([dc[0], dc[1], dc[2], dc[0], dc[2], dc[3]])
-	if verts.is_empty():
-		return null
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_COLOR] = cols
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _water_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
-
-
-# --- trees -------------------------------------------------------------------------
+# --- trees ---------------------------------------------------------------------------------
 func _bucket_trees() -> void:
+	var tmp := {}
 	var t := world.trees
 	for i in range(0, t.size(), 4):
 		var cc := _chunk_of(Vector3(t[i], 0, t[i + 1]))
-		if not _tree_buckets.has(cc):
-			_tree_buckets[cc] = PackedFloat32Array()
-		(_tree_buckets[cc] as PackedFloat32Array).append_array([t[i], t[i + 1], t[i + 2], t[i + 3]])
+		if not tmp.has(cc):
+			tmp[cc] = []
+		tmp[cc].append_array([t[i], t[i + 1], t[i + 2], t[i + 3]])
+	# packed arrays are values in GDScript: build them once, then store
+	for cc in tmp:
+		_tree_buckets[cc] = PackedFloat32Array(tmp[cc])
 
 
-func _build_trees(cc: Vector2i) -> Node3D:
-	if not _tree_buckets.has(cc):
-		return null
-	var t: PackedFloat32Array = _tree_buckets[cc]
-	var by_kind := {}
-	for i in range(0, t.size(), 4):
-		var k := int(t[i + 2])
-		if not by_kind.has(k):
-			by_kind[k] = []
-		by_kind[k].append(i)
-	var root := Node3D.new()
-	for k in by_kind:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _tree_meshes[k]
-		var list: Array = by_kind[k]
-		mm.instance_count = list.size()
-		for j in list.size():
-			var i: int = list[j]
-			var x := t[i]
-			var z := t[i + 1]
-			var s := t[i + 3]
-			var yaw := fmod(x * 12.9898 + z * 78.233, TAU)
-			var b := Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s))
-			mm.set_instance_transform(j, Transform3D(b, Vector3(x, world.height_at(x, z) - 0.2, z)))
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		root.add_child(mmi)
-	return root
-
-
-# --- collision ------------------------------------------------------------------------
-func _update_collision() -> void:
-	var wanted := {}
+# --- collision ------------------------------------------------------------------------------
+func _update_collision(sync_all: bool, extra: Vector3) -> void:
+	var must := {}
+	var nice := {}
+	var points: Array[Vector3] = []
 	for a in anchors:
-		if not is_instance_valid(a):
-			continue
-		var c := _chunk_of(a.global_position)
-		for dz in range(-collision_rings, collision_rings + 1):
-			for dx in range(-collision_rings, collision_rings + 1):
+		if is_instance_valid(a):
+			points.append(a.global_position)
+	if sync_all:
+		points.append(extra)
+	for p in points:
+		var c := _chunk_of(p)
+		for dz in range(-prefetch_rings, prefetch_rings + 1):
+			for dx in range(-prefetch_rings, prefetch_rings + 1):
 				var cc := c + Vector2i(dx, dz)
-				if _valid(cc):
-					wanted[cc] = true
+				if not _valid(cc):
+					continue
+				if maxi(absi(dx), absi(dz)) <= collision_rings:
+					must[cc] = true
+				else:
+					nice[cc] = true
 	for cc in _collision.keys():
-		if not wanted.has(cc):
+		if not must.has(cc) and not nice.has(cc):
 			(_collision[cc] as Node).queue_free()
 			_collision.erase(cc)
-	for cc in wanted:
+	for cc in must:
 		if not _collision.has(cc):
 			_collision[cc] = _build_collision(cc)
+	if sync_all:
+		for cc in nice:
+			if not _collision.has(cc):
+				_collision[cc] = _build_collision(cc)
+		return
+	for cc in nice:
+		if not _collision.has(cc):
+			_collision[cc] = _build_collision(cc)
+			break           # one prefetched chunk per physics frame
 
 
 func _build_collision(cc: Vector2i) -> StaticBody3D:
@@ -306,38 +369,39 @@ func _build_collision(cc: Vector2i) -> StaticBody3D:
 	body.collision_layer = 1
 	body.add_to_group("terrain")
 	var n := chunk_cells + 1
+	var g := world.grid
+	var hts := world.heights
 	var sp := world.spacing
+	var inv := 1.0 / sp
 	var data := PackedFloat32Array()
 	data.resize(n * n)
 	var ix0 := cc.x * chunk_cells
 	var iz0 := cc.y * chunk_cells
 	for z in n:
+		var row := mini(iz0 + z, g - 1) * g
 		for x in n:
-			data[z * n + x] = world.h_at_index(ix0 + x, iz0 + z) / sp
+			data[z * n + x] = hts[row + mini(ix0 + x, g - 1)] * inv
 	var shape := HeightMapShape3D.new()
 	shape.map_width = n
 	shape.map_depth = n
 	shape.map_data = data
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
-	# heightmap cells are 1 unit apart: scale uniformly by the grid spacing
-	cs.scale = Vector3(sp, sp, sp)
+	cs.scale = Vector3(sp, sp, sp)      # heightmap cells are 1 unit apart
 	var center := Vector3((ix0 + chunk_cells * 0.5) * sp - world.half, 0.0, (iz0 + chunk_cells * 0.5) * sp - world.half)
 	body.position = center
 	body.add_child(cs)
-	# tree trunks (poplars and broadleaf; shrubs are drive-through)
+	# tree trunks: straight into the physics server (no node per tree), added
+	# before the body enters the world so the physics engine builds it once
 	if _tree_buckets.has(cc):
 		var t: PackedFloat32Array = _tree_buckets[cc]
-		var trunk := CylinderShape3D.new()
-		trunk.radius = 0.3
-		trunk.height = 4.0
+		var rid := body.get_rid()
+		var srid := _trunk_shape.get_rid()
 		for i in range(0, t.size(), 4):
 			if int(t[i + 2]) == 2:
 				continue
-			var tc := CollisionShape3D.new()
-			tc.shape = trunk
-			tc.position = Vector3(t[i], world.height_at(t[i], t[i + 1]) + 2.0, t[i + 1]) - center
-			body.add_child(tc)
+			var pos := Vector3(t[i], world.height_at(t[i], t[i + 1]) + 2.0, t[i + 1]) - center
+			PhysicsServer3D.body_add_shape(rid, srid, Transform3D(Basis(), pos))
 	add_child(body)
 	return body
 

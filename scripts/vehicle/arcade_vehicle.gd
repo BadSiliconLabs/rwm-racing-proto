@@ -309,9 +309,6 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	condition.engine_temp = lerpf(condition.engine_temp, heat_target, 1.0 - exp(-heat_rate * dt))
 	if condition.is_overheating():
 		_damage_part("engine", 0.004 * dt)
-	if water_depth > t.flood_depth and not condition.flooded:
-		condition.flooded = true
-		part_damaged.emit("engine", 0.0)
 	if grounded_count > 0 and surface_rough > 0.3 and speed > 14.0:
 		var wear := (surface_rough - 0.3) * (speed - 14.0) * 0.00012 * t.rough_damage_mult * dt
 		_damage_part("tyres", wear)
@@ -323,6 +320,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if grounded_count > 0:
 		var top := t.max_speed + (t.boost_max_speed_bonus if boost_active else 0.0)
 		var accel := t.acceleration * s_accel * condition.power_multiplier()
+		# deeper than the air intake: the engine struggles (no damage, just slow)
+		if water_depth > t.flood_depth:
+			accel *= 0.3
 		if limp:
 			top = minf(top, t.limp_max_speed)
 			accel = minf(accel, t.limp_acceleration)

@@ -18,10 +18,8 @@ func _physics_process(dt):
 	elif step == 2 and t > 2.2:
 		_shot("map_zoom"); game.map_view.visible = false; game.toggle_free_camera(); step = 3
 	elif step == 3:
-		Input.action_release("accelerate")
-		# fly up and back, look down at the hamlet
-		game.free_cam.global_position += Vector3(0, 9, 7) * dt
-		game.free_cam._pitch = -0.45
-		if t > 6.0:
-			_shot("free_camera"); quit()
+		# orbit around to the front-left of the car, a bit higher
+		game.camera.orbit(Vector2(-2.6, 0.35) * dt / 2.0)
+		if t > 4.5:
+			_shot("orbit_camera"); quit()
 	return false

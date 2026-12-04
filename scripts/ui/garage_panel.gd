@@ -108,7 +108,7 @@ func open_panel() -> void:
 	# while damage is paused only flooding can need a repair
 	var cond := find_child("Condition", true, false) as Control
 	if cond:
-		cond.visible = vehicle.tuning.damage_enabled or vehicle.condition.flooded
+		cond.visible = vehicle.tuning.damage_enabled
 	_refresh()
 	reset_size()
 	position = (get_viewport_rect().size - size) * 0.5
