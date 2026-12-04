@@ -85,7 +85,14 @@ func in_bounds(x: float, z: float, margin := 0.0) -> bool:
 
 
 # --- crops ----------------------------------------------------------------------------
-## Flatten the crops under these points. Returns the height cells that changed.
+const CROP_TOP := [0.0, 2.3, 0.95, 0.65]     ## highest canopy (incl. variation) per crop type
+const TRAMPLE_TOLERANCE := 0.5                ## m above the crop top that still flattens it
+
+
+## Flatten the crops under these points (the underside of a car). A point
+## flattens a crop when it is lower than the crop's top plus a tolerance, so a
+## car bouncing a little above the ground still mows its way through.
+## Returns the height cells that changed.
 func trample(points: Array) -> Array[Vector2i]:
 	var changed: Array[Vector2i] = []
 	if crop_grid.is_empty():
@@ -96,7 +103,12 @@ func trample(points: Array) -> Array[Vector2i]:
 		if ix < 0 or iz < 0 or ix >= grid - 1 or iz >= grid - 1:
 			continue
 		var i := iz * grid + ix
-		if crop_grid[i * 3] != 0 and trampled[i] == 0:
+		var t := crop_grid[i * 3]
+		if t == 0 or trampled[i] != 0:
+			continue
+		if p.y - height_at(p.x, p.z) > CROP_TOP[t] + TRAMPLE_TOLERANCE:
+			continue
+		if true:
 			trampled[i] = 1
 			changed.append(Vector2i(ix, iz))
 	return changed

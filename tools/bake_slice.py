@@ -622,6 +622,17 @@ def main():
     road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
     ditch_s = farm.fossi(ids, strip_key, lc, all_chains, road_clear, rng, S)
     h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng, road_d=road_d)
+    # no crops in or right around towns: tiny parcels become gardens/meadow,
+    # and fields keep 20 m from houses, town ground and the Spilimbergo hamlet
+    pid, counts = np.unique(ids[ids > 0], return_counts=True)
+    small = np.isin(ids, pid[counts < 600])
+    town_ish = (lc == 8) | bld.footprint_mask(buildings, S)
+    near_town = ndimage.distance_transform_edt(~town_ish) < 20.0
+    yy_, xx_ = np.ogrid[0:S, 0:S]
+    near_hamlet = (xx_ - hx) ** 2 + (yy_ - hy) ** 2 < 170.0 ** 2
+    no_crop = (small | near_town | near_hamlet) & np.isin(crop, (1, 2, 3, 4))
+    crop = np.where(no_crop, 5, crop).astype(np.uint8)
+    print(f"  fields turned to meadow near towns / too small: {int(no_crop.sum())} m²")
     canopy = farm.crop_grid(ids, crop, ptheta, pblocks, ditch_s | separators, SPACING, N)
     print(f"  parcels {len(np.unique(ids)) - 1}, ditch px {int(ditch_s.sum())}, canopy cells {int((canopy[..., 0] > 0).sum())}")
 

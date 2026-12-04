@@ -167,13 +167,18 @@ func _process(_dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	if car == null:
 		return
-	# crops give way under the car
-	if car.grounded_count > 0 and car.linear_velocity.length() > 0.6:
+	# crops give way under the car: its underside, plus where it will be in
+	# ~0.35 s, so the lane is already open when the car gets there
+	var v := car.linear_velocity
+	if v.length() > 0.6:
 		var xf := car.global_transform
+		var ahead := Vector3(v.x, 0, v.z) * 0.35
 		var pts := []
 		for lx: float in [-0.7, 0.0, 0.7]:
 			for lz: float in [-1.6, -0.5, 0.6, 1.6]:
-				pts.append(xf * Vector3(lx, 0, lz))
+				var p := xf * Vector3(lx, -0.25, lz)
+				pts.append(p)
+				pts.append(p + ahead)
 		streamer.trample(pts)
 	var slow := car.linear_velocity.length() < 2.0
 	# petrol station: stop under the canopy to refuel

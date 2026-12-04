@@ -311,13 +311,17 @@ func _add_chunk(d: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		node.add_child(mmi)
-	var cmi := _crop_mesh(d.get("crop", []))
-	if cmi:
-		node.add_child(cmi)
+	var crop_nodes := []
+	var tiles: Array = d.get("crop", [])
+	for q in 4:
+		var cmi: MeshInstance3D = _crop_mesh(tiles[q]) if q < tiles.size() else null
+		if cmi:
+			node.add_child(cmi)
+		crop_nodes.append(cmi)
 	add_child(node)
 	if _visual.has(cc):
 		(_visual[cc].node as Node).queue_free()
-	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false), "crop_node": cmi}
+	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false), "crop_nodes": crop_nodes}
 
 
 func _crop_mesh(cm: Array) -> MeshInstance3D:
@@ -364,8 +368,8 @@ const CROP_HEIGHT := {1: 2.0, 2: 0.8, 3: 0.5}
 const CROP_BENT := {1: 0.35, 2: 0.12, 3: 0.0}
 const MAIZE_CREST := 0.35   ## ragged plant tips above the flat maize top
 
-var _crop_dirty := {}       # Vector2i chunk -> true
-var _crop_jobs := {}        # task id -> chunk
+var _crop_dirty := {}       # Vector3i (chunk x, chunk z, tile) -> true
+var _crop_jobs := {}        # task id -> Vector3i tile
 var _crop_done: Array = []
 var _noise_cache := {}      # Vector2i chunk -> [height noise, edge noise] (per-corner)
 
@@ -374,13 +378,21 @@ var _noise_cache := {}      # Vector2i chunk -> [height noise, edge noise] (per-
 ## a canopy rebuild for the chunks that changed.
 func trample(points: Array) -> void:
 	for cell in world.trample(points):
-		_crop_dirty[Vector2i(cell.x / chunk_cells, cell.y / chunk_cells)] = true
+		var cc := Vector2i(cell.x / chunk_cells, cell.y / chunk_cells)
+		var q := int((cell.x % chunk_cells) >= CROP_TILE) + 2 * int((cell.y % chunk_cells) >= CROP_TILE)
+		_crop_dirty[Vector3i(cc.x, cc.y, q)] = true
+		# cells on a tile edge also change the neighbouring tile's outline
+		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nb: Vector2i = cell + o * 2
+			var ncc := Vector2i(nb.x / chunk_cells, nb.y / chunk_cells)
+			var nq := int((nb.x % chunk_cells) >= CROP_TILE) + 2 * int((nb.y % chunk_cells) >= CROP_TILE)
+			_crop_dirty[Vector3i(ncc.x, ncc.y, nq)] = true
 
 
-func _crop_job(cc: Vector2i) -> void:
-	var arr := _crop_arrays(cc)
+func _crop_job(tile: Vector3i) -> void:
+	var arr := _crop_tile_arrays(Vector2i(tile.x, tile.y), tile.z)
 	_mutex.lock()
-	_crop_done.append({"cc": cc, "crop": arr})
+	_crop_done.append({"tile": tile, "crop": arr})
 	_mutex.unlock()
 
 
@@ -389,30 +401,34 @@ func _update_crop_rebuilds() -> void:
 		if WorkerThreadPool.is_task_completed(id):
 			WorkerThreadPool.wait_for_task_completion(id)
 			_crop_jobs.erase(id)
-	for cc in _crop_dirty.keys():
-		if _crop_jobs.values().has(cc):
+	for tile in _crop_dirty.keys():
+		if _crop_jobs.values().has(tile):
 			continue
-		_crop_dirty.erase(cc)
+		_crop_dirty.erase(tile)
+		var cc := Vector2i(tile.x, tile.y)
 		if _visual.has(cc) and _visual[cc].get("crops", false):
-			var id := WorkerThreadPool.add_task(_crop_job.bind(cc), false, "crops")
-			_crop_jobs[id] = cc
+			# high priority: these jump ahead of streaming work
+			var id := WorkerThreadPool.add_task(_crop_job.bind(tile), true, "crops")
+			_crop_jobs[id] = tile
 	_mutex.lock()
 	var ready := _crop_done
 	_crop_done = []
 	_mutex.unlock()
 	for d in ready:
-		var cc: Vector2i = d.cc
-		if not _visual.has(cc):
+		var tile: Vector3i = d.tile
+		var cc := Vector2i(tile.x, tile.y)
+		if not _visual.has(cc) or not _visual[cc].has("crop_nodes"):
 			continue
 		var node: Node3D = _visual[cc].node
-		var old = _visual[cc].get("crop_node")
+		var nodes: Array = _visual[cc].crop_nodes
+		var old = nodes[tile.z]
 		if is_instance_valid(old):
 			node.remove_child(old)
 			old.queue_free()
 		var mi := _crop_mesh(d.crop)
 		if mi:
 			node.add_child(mi)
-		_visual[cc]["crop_node"] = mi
+		nodes[tile.z] = mi
 
 
 ## Smooth canopy outlines with marching squares. Each crop state (standing or
@@ -420,7 +436,27 @@ func _update_crop_rebuilds() -> void:
 ## corners, lightly blurred; the outline is where it crosses 0.5. The canopy
 ## top fills the inside and the plant walls follow the same outline, so field
 ## edges and trampled lanes are diagonal / curved instead of 2 m steps.
+## Crop meshes come in tiles of CROP_TILE x CROP_TILE cells (64 m), 4 per
+## chunk, so trampling only rebuilds the small tile the car is in.
+const CROP_TILE := 32
+
+
+func _tile_origin(cc: Vector2i, q: int) -> Vector2i:
+	return Vector2i(cc.x * chunk_cells + (q % 2) * CROP_TILE, cc.y * chunk_cells + (q / 2) * CROP_TILE)
+
+
+## All 4 crop tiles of a chunk (pure data, worker thread).
 func _crop_arrays(cc: Vector2i) -> Array:
+	var out := []
+	for q in 4:
+		out.append(_crop_tile_arrays(cc, q))
+	return out
+
+
+func _crop_tile_arrays(cc: Vector2i, tile_q: int) -> Array:
+	var origin := _tile_origin(cc, tile_q)
+	var size := CROP_TILE
+	var key := Vector3i(cc.x, cc.y, tile_q)
 	var cg := world.crop_grid
 	if cg.is_empty():
 		return []
@@ -430,9 +466,9 @@ func _crop_arrays(cc: Vector2i) -> Array:
 	var sp := world.spacing
 	var half := world.half
 	var M := 3                               # margin cells (blur + neighbours)
-	var n := chunk_cells + 2 * M             # cells in the work area per side
-	var cx0 := cc.x * chunk_cells - M
-	var cz0 := cc.y * chunk_cells - M
+	var n := size + 2 * M                    # cells in the work area per side
+	var cx0 := origin.x - M
+	var cz0 := origin.y - M
 	# which crop states occur here, and per-cell state ids
 	var state := PackedInt32Array()
 	state.resize(n * n)
@@ -469,7 +505,7 @@ func _crop_arrays(cc: Vector2i) -> Array:
 	var hn: PackedFloat32Array
 	var wn: PackedFloat32Array
 	_mutex.lock()
-	var cached = _noise_cache.get(cc)
+	var cached = _noise_cache.get(key)
 	_mutex.unlock()
 	if cached != null:
 		hn = cached[0]
@@ -486,7 +522,7 @@ func _crop_arrays(cc: Vector2i) -> Array:
 				hn[z * cn + x] = _vnoise(px, pz, 11.0, 7) * 0.7 + _vnoise(px, pz, 4.0, 13) * 0.3
 				wn[z * cn + x] = _vnoise(px, pz, 6.0, 29)
 		_mutex.lock()
-		_noise_cache[cc] = [hn, wn]
+		_noise_cache[key] = [hn, wn]
 		_mutex.unlock()
 	for sid_v in present:
 		var sid: int = sid_v
@@ -527,8 +563,8 @@ func _crop_arrays(cc: Vector2i) -> Array:
 				hh *= 0.55 if t == 2 else 0.8      # lodged wheat / thin patches
 			hc[i] = hh
 		# march the cells inside the chunk
-		for z in range(M, M + chunk_cells):
-			for x in range(M, M + chunk_cells):
+		for z in range(M, M + size):
+			for x in range(M, M + size):
 				var v0 := fb[z * cn + x]
 				var v1 := fb[z * cn + x + 1]
 				var v2 := fb[(z + 1) * cn + x + 1]

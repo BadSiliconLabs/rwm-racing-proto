@@ -52,9 +52,12 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
   meadow. Crops are drawn as a canopy at crop height, closed by a wall of plants at the field
   edge; the outline comes from marching squares over a smoothed crop field, so edges and lanes
   are smooth, and maize has ragged plant tips above its top. The canopy is irregular: its height rolls
-  and dips, edges meander, wheat has lodged patches and colour varies in patches, with rows and stalks drawn by a shader aligned to each field; about 7% are poplar plantations, with the
+  and dips, edges meander, wheat has lodged patches and colour varies in patches, with rows and stalks drawn by a shader aligned to each field; no crops grow in tiny parcels or within 20 m of houses and
+  town ground; about 7% are poplar plantations, with the
   trees in rows on mown grass.
-- **Crops give way:** driving through a field flattens the crops under the car and opens a lane.
+- **Crops give way:** driving through a field flattens the crops under the car (and a little ahead
+  of it, so the lane is open when you arrive; also when the car is slightly in the air) and opens
+  a lane; only the 64 m crop tile you are in is rebuilt.
   Maize leaves knee-high bent stalks, wheat lies flat and soy goes to bare ground. Standing crops
   slow the car a little (maize most). The trampled state is per 2 m cell and lives in the world
   data, ready for multiplayer.
