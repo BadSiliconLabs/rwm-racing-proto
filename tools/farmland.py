@@ -108,7 +108,7 @@ def fossi(ids, strip_key, lc, chains, road_clear, rng, S):
     return m
 
 
-def carve_fossi(h, level_ext, ditch_s, spacing, n, depth=0.6, water=0.25, rng=None):
+def carve_fossi(h, level_ext, ditch_s, spacing, n, depth=0.6, water=0.25, rng=None, road_d=None):
     """Cut the ditches into the height grid; about two thirds hold a little water."""
     idx = np.clip((np.arange(n) * spacing).astype(int), 0, ditch_s.shape[0] - 1)
     d = ndimage.maximum_filter(ditch_s, size=2)[np.ix_(idx, idx)]
@@ -121,7 +121,12 @@ def carve_fossi(h, level_ext, ditch_s, spacing, n, depth=0.6, water=0.25, rng=No
     # which ditch stretches hold water: smooth noise so whole stretches are wet or dry
     noise = ndimage.gaussian_filter((rng or np.random.default_rng(3)).standard_normal(h.shape), 12.0)
     wet = d & (noise > -0.25 * noise.std()) & (level_ext <= -999)
-    band = ndimage.binary_dilation(wet, iterations=2) & (level_ext <= -999)
+    if road_d is not None:
+        # water only in ditches well clear of any road, and its edge band too
+        wet &= road_d > 7.0
+    band = ndimage.binary_dilation(wet, iterations=1) & (level_ext <= -999)
+    if road_d is not None:
+        band &= road_d > 5.0
     lvl = ref - depth + water
     # band cells get the level of the nearest wet ditch cell (mesh edges tuck under the banks)
     if wet.any():

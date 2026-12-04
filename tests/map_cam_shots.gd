@@ -16,7 +16,7 @@ func _physics_process(dt):
 	elif step == 1 and t > 1.6:
 		_shot("map_full"); game.map_view.zoomed = true; step = 2
 	elif step == 2 and t > 2.2:
-		_shot("map_zoom"); game.map_view.visible = false; game.toggle_free_camera(); step = 3
+		_shot("map_zoom"); game.map_view.visible = false; game.toggle_free_camera(); step = 3  # free camera on
 	elif step == 3:
 		# orbit around to the front-left of the car, a bit higher
 		game.camera.orbit(Vector2(-2.6, 0.35) * dt / 2.0)

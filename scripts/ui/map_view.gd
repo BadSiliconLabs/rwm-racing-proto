@@ -14,6 +14,8 @@ var zoomed := false
 
 var _tex: Texture2D
 var _discovered := {}
+var _close: Button
+var _map_rect := Rect2()
 
 
 func _ready() -> void:
@@ -21,15 +23,32 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_tex = load(SliceWorld.DIR + "color.png")
+	_close = Button.new()
+	_close.text = "  CLOSE ✕  "
+	_close.add_theme_font_size_override("font_size", 22)
+	_close.custom_minimum_size = Vector2(150, 56)
+	_close.pressed.connect(func(): visible = false)
+	add_child(_close)
 
 
 func toggle() -> void:
 	visible = not visible
 
 
+func _input(event: InputEvent) -> void:
+	# tap outside the map closes it
+	if visible and event is InputEventScreenTouch and event.pressed and not event.double_tap:
+		var p := make_input_local(event).position as Vector2
+		if not _map_rect.grow(12).has_point(p) and not _close.get_global_rect().has_point(event.position):
+			visible = false
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("map"):
 		toggle()
+	elif visible and event.is_action_pressed("ui_cancel"):
+		visible = false
 	elif visible and event.is_action_pressed("map_zoom"):
 		zoomed = not zoomed
 	elif visible and event is InputEventScreenTouch and event.pressed and event.double_tap:
@@ -61,6 +80,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var side := minf(size.x, size.y) * 0.92
 	var dst := Rect2((size - Vector2(side, side)) * 0.5, Vector2(side, side))
+	_map_rect = dst
+	_close.position = Vector2(minf(dst.end.x + 16.0, size.x - _close.size.x - 12.0), dst.position.y)
+	if dst.end.x + 16.0 + _close.size.x > size.x:
+		_close.position = Vector2(dst.end.x - _close.size.x - 8.0, dst.position.y + 8.0)
 	var car := vehicle.global_position
 	var view := Rect2(0, 0, world.size, world.size)
 	if zoomed:
@@ -98,7 +121,7 @@ func _draw() -> void:
 	var s := 12.0
 	draw_colored_polygon(PackedVector2Array([cp + dir * s, cp - dir * s * 0.7 + perp * s * 0.7, cp - dir * s * 0.3, cp - dir * s * 0.7 - perp * s * 0.7]), Color(0.85, 0.15, 0.1))
 	# legend
-	var hint := "M close   Z zoom" if not OS.has_feature("mobile") else "double-tap to zoom"
+	var hint := "M / Esc close   Z zoom" if not OS.has_feature("mobile") else "double-tap to zoom, tap outside to close"
 	draw_string(font, dst.position + Vector2(0, -18), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.8))
 	var scale_m := 200.0
 	var px := scale_m / view.size.x * dst.size.x

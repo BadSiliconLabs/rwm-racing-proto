@@ -22,14 +22,15 @@ extends Camera3D
 @export var shake_max_offset: float = 0.35
 @export var shake_max_roll: float = 0.05
 
-## Orbit: free rotation around the car (mouse right-drag, right stick, or a drag
-## on the right side of the touch screen). Eases back behind the car when let go,
-## unless locked (V / CAM).
+## Two modes, switched with CAM / V:
+##  default: classic chase camera behind the car;
+##  free   : rotate freely around the car (mouse right-drag, right stick, or a drag
+##           on the right side of the touch screen); the view stays where you leave it.
 @export var orbit_return_delay := 1.2
 @export var orbit_return_speed := 2.5
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
-var orbit_locked := false
+var free_mode := false
 var touch: TouchControls
 var _orbit_idle := 99.0
 var _mouse_orbit := false
@@ -69,15 +70,18 @@ func snap() -> void:
 
 
 func orbit(delta: Vector2) -> void:
+	if not free_mode:
+		return
 	orbit_yaw -= delta.x
 	orbit_pitch = clampf(orbit_pitch + delta.y, -0.35, 1.0)
 	_orbit_idle = 0.0
 
 
-func toggle_orbit_lock() -> bool:
-	orbit_locked = not orbit_locked
+## Switch between the default chase camera and free camera. Returns true when free.
+func toggle_free_mode() -> bool:
+	free_mode = not free_mode
 	_orbit_idle = 0.0
-	return orbit_locked
+	return free_mode
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -126,7 +130,7 @@ func _process(dt: float) -> void:
 		if td != Vector2.ZERO:
 			orbit(td * Vector2(0.008, 0.005))
 	_orbit_idle += dt
-	if not orbit_locked and not _mouse_orbit and _orbit_idle > orbit_return_delay:
+	if not free_mode:
 		var k := 1.0 - exp(-orbit_return_speed * dt)
 		orbit_yaw = lerp_angle(orbit_yaw, 0.0, k)
 		orbit_pitch = lerpf(orbit_pitch, 0.0, k)

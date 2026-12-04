@@ -49,9 +49,13 @@ func setup(w: SliceWorld) -> void:
 	_make_tree_meshes()
 	_bucket_trees()
 	_bucket_crops()
+	# matte: no specular highlights and no sky reflections on plants
 	_crop_mat = StandardMaterial3D.new()
 	_crop_mat.vertex_color_use_as_albedo = true
 	_crop_mat.roughness = 1.0
+	_crop_mat.metallic_specular = 0.0
+	_crop_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	_crop_mat.disable_ambient_light = false
 	_crop_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_trunk_shape = CylinderShape3D.new()
 	_trunk_shape.radius = 0.3
@@ -362,8 +366,10 @@ func _bucket_crops() -> void:
 		_crop_buckets[cc] = PackedFloat32Array(tmp[cc])
 
 
-## Crop rows as low ridges following the ground: maize tall and green, wheat
-## golden and dense, soy low and dark. Pure data (runs on worker threads).
+## Crop rows following the ground (pure data, runs on worker threads):
+##  maize: tall thin rows of individual plants (jagged tops, varied greens)
+##  wheat: a dense golden carpet with a flat top (rows nearly touching)
+##  soy  : low rounded rows, dark green
 func _crop_arrays(cc: Vector2i) -> Array:
 	if not _crop_buckets.has(cc):
 		return []
@@ -371,59 +377,92 @@ func _crop_arrays(cc: Vector2i) -> Array:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
-	# type: [half width, height, base colour, top colour]
-	var spec := {
-		1: [0.42, 1.9, Color(0.24, 0.38, 0.14), Color(0.55, 0.62, 0.3)],
-		2: [0.62, 0.85, Color(0.55, 0.46, 0.22), Color(0.86, 0.75, 0.4)],
-		3: [0.55, 0.55, Color(0.18, 0.32, 0.12), Color(0.36, 0.5, 0.2)],
-	}
 	for i in range(0, c.size(), 5):
 		var t := int(c[i + 4])
-		if not spec.has(t):
+		if t < 1 or t > 3:
 			continue
-		var sp: Array = spec[t]
-		var bw: float = sp[0]
-		var ht: float = sp[1]
 		var p0 := Vector2(c[i], c[i + 1])
 		var p1 := Vector2(c[i + 2], c[i + 3])
 		var length := p0.distance_to(p1)
 		if length < 0.5:
 			continue
 		var dir := (p1 - p0) / length
-		var side := Vector2(-dir.y, dir.x) * bw
-		var vary := 0.9 + 0.2 * fposmod(p0.x * 0.37 + p0.y * 0.73, 1.0)
-		var base_c: Color = (sp[2] as Color) * vary
-		var top_c: Color = (sp[3] as Color) * vary
-		# maize gets a jagged top (individual plants), others a smooth ridge
-		var pieces := maxi(1, int(ceil(length / (1.3 if t == 1 else 5.0))))
-		for k in pieces:
-			var a := p0.lerp(p1, float(k) / pieces)
-			var b := p0.lerp(p1, float(k + 1) / pieces)
-			var ya := world.height_at(a.x, a.y) - 0.05
-			var yb := world.height_at(b.x, b.y) - 0.05
-			var la := Vector3(a.x - side.x, ya, a.y - side.y)
-			var ra := Vector3(a.x + side.x, ya, a.y + side.y)
-			var ha := ht
-			var hb := ht
-			if t == 1:
-				ha = ht * (0.72 if k % 2 == 0 else 1.0)
-				hb = ht * (1.0 if k % 2 == 0 else 0.72)
-			var ta := Vector3(a.x, ya + ha, a.y)
-			var lb := Vector3(b.x - side.x, yb, b.y - side.y)
-			var rb := Vector3(b.x + side.x, yb, b.y + side.y)
-			var tb := Vector3(b.x, yb + hb, b.y)
-			var nl := (ta - la).cross(lb - la).normalized()
-			if nl.y < 0.0:
-				nl = -nl
-			var nr := (rb - ra).cross(ta - ra).normalized()
-			if nr.y < 0.0:
-				nr = -nr
-			verts.append_array([la, ta, tb, la, tb, lb, ra, rb, tb, ra, tb, ta])
-			norms.append_array([nl, nl, nl, nl, nl, nl, nr, nr, nr, nr, nr, nr])
-			cols.append_array([base_c, top_c, top_c, base_c, top_c, base_c, base_c, base_c, top_c, base_c, top_c, top_c])
+		var nrm := Vector2(-dir.y, dir.x)
+		var seed := fposmod(p0.x * 0.37 + p0.y * 0.73, 1.0)
+		match t:
+			1:
+				_maize_row(verts, norms, cols, p0, dir, nrm, length, seed)
+			2:
+				_ridge_row(verts, norms, cols, p0, dir, nrm, length, 0.66, 0.6, 0.85, Color(0.62, 0.52, 0.24), Color(0.86, 0.74, 0.38), seed)
+			3:
+				_ridge_row(verts, norms, cols, p0, dir, nrm, length, 0.5, 0.3, 0.5, Color(0.17, 0.3, 0.11), Color(0.3, 0.46, 0.17), seed)
 	if verts.is_empty():
 		return []
 	return [verts, norms, cols]
+
+
+func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
+	var n := (b - a).cross(c - a).normalized()
+	if n.y < 0.0 or (absf(n.y) < 0.01 and n.length() < 0.5):
+		n = -n
+	verts.append_array([a, b, c])
+	norms.append_array([n, n, n])
+	cols.append_array([ca, cb, cc])
+
+
+## Trapezoid ridge: flat top `top_w` wide, base `base_w` wide (half widths), height h.
+func _ridge_row(verts, norms, cols, p0: Vector2, dir: Vector2, nrm: Vector2, length: float, base_w: float, top_w: float, h: float, base_c: Color, top_c: Color, seed: float) -> void:
+	var pieces := maxi(1, int(ceil(length / 5.0)))
+	var tint := 0.92 + 0.16 * seed
+	var bc := base_c * tint
+	var tc := top_c * tint
+	for k in pieces:
+		var a := p0 + dir * (length * k / pieces)
+		var b := p0 + dir * (length * (k + 1) / pieces)
+		var ya := world.height_at(a.x, a.y) - 0.04
+		var yb := world.height_at(b.x, b.y) - 0.04
+		var bl0 := Vector3(a.x - nrm.x * base_w, ya, a.y - nrm.y * base_w)
+		var br0 := Vector3(a.x + nrm.x * base_w, ya, a.y + nrm.y * base_w)
+		var tl0 := Vector3(a.x - nrm.x * top_w, ya + h, a.y - nrm.y * top_w)
+		var tr0 := Vector3(a.x + nrm.x * top_w, ya + h, a.y + nrm.y * top_w)
+		var bl1 := Vector3(b.x - nrm.x * base_w, yb, b.y - nrm.y * base_w)
+		var br1 := Vector3(b.x + nrm.x * base_w, yb, b.y + nrm.y * base_w)
+		var tl1 := Vector3(b.x - nrm.x * top_w, yb + h, b.y - nrm.y * top_w)
+		var tr1 := Vector3(b.x + nrm.x * top_w, yb + h, b.y + nrm.y * top_w)
+		# top, then both sloped sides
+		_tri(verts, norms, cols, tl0, tr0, tr1, tc, tc, tc)
+		_tri(verts, norms, cols, tl0, tr1, tl1, tc, tc, tc)
+		_tri(verts, norms, cols, bl0, tl0, tl1, bc, tc, tc)
+		_tri(verts, norms, cols, bl0, tl1, bl1, bc, tc, bc)
+		_tri(verts, norms, cols, br0, br1, tr1, bc, bc, tc)
+		_tri(verts, norms, cols, br0, tr1, tr0, bc, tc, tc)
+
+
+## Maize: a thin wall of plants, each ~0.9 m wide with its own height and green.
+func _maize_row(verts, norms, cols, p0: Vector2, dir: Vector2, nrm: Vector2, length: float, seed: float) -> void:
+	var plants := maxi(1, int(length / 0.9))
+	var w := 0.16
+	for k in plants:
+		var a := p0 + dir * (length * k / plants)
+		var b := p0 + dir * (length * (k + 1) / plants)
+		var m := (a + b) * 0.5
+		var r := fposmod(seed * 97.0 + k * 0.618, 1.0)
+		var ht := 1.55 + 0.55 * r
+		var y0 := world.height_at(m.x, m.y) - 0.05
+		var base_c := Color(0.2, 0.32, 0.12) * (0.9 + 0.2 * r)
+		var top_c := Color(0.42, 0.56, 0.22).lerp(Color(0.62, 0.6, 0.3), r * 0.5)
+		var la := Vector3(a.x - nrm.x * w, y0, a.y - nrm.y * w)
+		var ra := Vector3(a.x + nrm.x * w, y0, a.y + nrm.y * w)
+		var lb := Vector3(b.x - nrm.x * w, y0, b.y - nrm.y * w)
+		var rb := Vector3(b.x + nrm.x * w, y0, b.y + nrm.y * w)
+		var top := Vector3(m.x, y0 + ht, m.y)
+		# two leaning faces meeting in a tassel point: a plant silhouette
+		_tri(verts, norms, cols, la, top, lb, base_c, top_c, base_c)
+		_tri(verts, norms, cols, ra, rb, top, base_c, base_c, top_c)
+		# leaves sticking out sideways at mid height
+		var mid := Vector3(m.x, y0 + ht * 0.45, m.y)
+		var leaf := Vector3(nrm.x, 0.25, nrm.y) * 0.6 * (1.0 if k % 2 == 0 else -1.0)
+		_tri(verts, norms, cols, mid - Vector3(dir.x, 0, dir.y) * 0.25, mid + Vector3(dir.x, 0, dir.y) * 0.25, mid + leaf, base_c, base_c, top_c)
 
 
 # --- collision ------------------------------------------------------------------------------
@@ -639,6 +678,7 @@ func _tree_mesh(trunk_mat: Material, leaf: Color, tr: float, th: float, cr: floa
 	var leaf_mat := StandardMaterial3D.new()
 	leaf_mat.albedo_color = leaf
 	leaf_mat.roughness = 1.0
+	leaf_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.append_from(crown, 0, Transform3D(Basis(), Vector3(0, th + ch * 0.45, 0)))
 	st.set_material(leaf_mat)

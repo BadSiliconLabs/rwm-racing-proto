@@ -596,9 +596,26 @@ def main():
     sidx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
     road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
     ditch_s = farm.fossi(ids, strip_key, lc, all_chains, road_clear, rng, S)
-    h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng)
+    h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng, road_d=road_d)
     rows = farm.crop_rows(ids, crop, ptheta, pblocks)
     print(f"  parcels {len(np.unique(ids)) - 1}, ditch px {int(ditch_s.sum())}, crop rows {len(rows)}")
+
+    # check: no water surface (river, ditch) above any road, outside deliberate fords
+    flooded, total = 0, 0
+    for c in all_chains:
+        p, y = c["pts"], c["y"]
+        ok = np.zeros(len(p), bool)
+        for a_, b_ in c["fords"] + c["bridges"]:
+            ok[max(0, a_ - 14):b_ + 15] = True
+        t_ = np.gradient(p, axis=0)
+        t_ /= np.hypot(t_[:, 0], t_[:, 1])[:, None] + 1e-9
+        side = np.stack([-t_[:, 1], t_[:, 0]], axis=1) * c["width"] * 0.5
+        for q in (p, p + side, p - side):
+            lv = net.sample(level_ext, q[:, 0], q[:, 1], SPACING, order=0)
+            bad = (lv > -999) & (lv > y - 0.02) & ~ok
+            flooded += int(bad.sum())
+            total += int((~ok).sum())
+    print(f"  water above road surface: {flooded} of {total} samples")
 
     print("surfaces, colour, trees...")
     surf, col, depth = finish_maps(lc, h, level_ext, all_chains, (ids, crop, pu, ditch_s), rng)

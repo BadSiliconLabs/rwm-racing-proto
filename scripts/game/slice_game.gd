@@ -142,8 +142,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func toggle_free_camera() -> void:
-	var locked := camera.toggle_orbit_lock()
-	dashboard.lcd_message("CAMERA LOCKED\nangle stays put" if locked else "CAMERA FOLLOWS\nback behind the car", 2.0)
+	var free := camera.toggle_free_mode()
+	dashboard.lcd_message("FREE CAMERA\ndrag to look around" if free else "CHASE CAMERA\nbehind the car", 2.0)
 
 
 func _process(_dt: float) -> void:

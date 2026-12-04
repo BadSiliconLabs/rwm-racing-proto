@@ -99,8 +99,8 @@ north-east wind that pushes the car, especially in the air.
 out of the start ring to begin. The best run is saved and replayed as a ghost.
 
 **Map and orbit camera:** a paper-style map shows your car, the petrol station and workshop, your
-run flags, and the strange places once you've been near them. The camera orbits freely around the
-car while you drive and eases back behind it when you let go, unless you lock the angle.
+run flags, and the strange places once you've been near them. CAM switches between the default chase
+camera and a free camera that you rotate around the car and that stays where you leave it.
 
 **Look:** low-poly, rendered at one third resolution, with a limited-palette dither shader
 (toggle with P).
@@ -117,7 +117,7 @@ car while you drive and eases back behind it when you let go, unless you lock th
 | Timed-run flag | T | Y | FLAG |
 | Close workshop | E | Start | Drive out |
 | Map (Z: zoom) | M | Guide | MAP (double-tap: zoom) |
-| Orbit camera around the car | hold right mouse + drag (V locks the angle) | right stick (L3 locks) | drag on the right side (CAM locks) |
+| Camera: chase ↔ free | V, then hold right mouse + drag | L3, then right stick | CAM, then drag on the right side |
 | Reset car | R | Back | RESET |
 | Camera | C | R3 | |
 | Pixel shader on/off | P | | |
