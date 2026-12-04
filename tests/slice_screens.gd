@@ -51,26 +51,30 @@ func _setup_list() -> void:
 	]
 
 
-## Beside a crop row of the given type near the hamlet; `ahead` metres along the row.
+## Just outside a field of the given crop type near the hamlet, looking along it.
 func _crop_spot(kind: int, ahead: float) -> Vector3:
-	var c: PackedFloat32Array = game.world.crops
+	var w: SliceWorld = game.world
+	var cg: PackedByteArray = w.crop_grid
 	var sp: Vector3 = game.landmarks.spawn.origin
-	var best := -1
+	var best := Vector2i(-1, -1)
 	var bd := INF
-	for i in range(0, c.size(), 5):
-		if int(c[i + 4]) != kind:
-			continue
-		var d := Vector2(c[i] - sp.x, c[i + 1] - sp.z).length()
-		if d > 120.0 and d < bd:
-			bd = d
-			best = i
-	if best < 0:
+	for gz in range(2, w.grid - 2, 3):
+		for gx in range(2, w.grid - 2, 3):
+			var k := (gz * w.grid + gx) * 3
+			if cg[k] != kind:
+				continue
+			# field edge: the cell 3 cells west has no crop
+			if cg[(gz * w.grid + gx - 3) * 3] != 0:
+				continue
+			var p := Vector3(gx * w.spacing - w.half, 0, gz * w.spacing - w.half)
+			var d := Vector2(p.x - sp.x, p.z - sp.z).length()
+			if d > 100.0 and d < bd:
+				bd = d
+				best = Vector2i(gx, gz)
+	if best.x < 0:
 		return sp
-	var p0 := Vector3(c[best], 0, c[best + 1])
-	var p1 := Vector3(c[best + 2], 0, c[best + 3])
-	var dir := (p1 - p0).normalized()
-	var side := Vector3(-dir.z, 0, dir.x)
-	return p0 - side * 6.0 + dir * (ahead - 15.0)
+	var pos := Vector3(best.x * w.spacing - w.half - 7.0, 0, best.y * w.spacing - w.half)
+	return pos + Vector3(0, 0, -ahead)
 
 
 func _poplar_spot(back: float) -> Vector3:

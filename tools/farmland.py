@@ -216,3 +216,22 @@ def poplar_lattice(ids, crop, u, v, spacing=6.0):
     chosen = chosen[near]
     py, px = np.divmod(chosen, S)
     return np.stack([px + 0.5, py + 0.5], axis=1).astype(np.float32)
+
+
+def crop_grid(ids, crop, theta_block, blocks, keep_out, spacing, n):
+    """Per height-grid cell: crop type (1 maize, 2 wheat, 3 soy), the field's
+    row direction (0..255 over 180 deg) and a per-field shade (0..255).
+    Cells must sit a metre inside their field, clear of roads and ditches."""
+    S = ids.shape[0]
+    grow = np.isin(crop, (1, 2, 3)) & ~keep_out
+    # a metre inside the field: same parcel all around
+    same = grow.copy()
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        same &= np.roll(np.roll(ids, dy, 0), dx, 1) == ids
+    same = ndimage.binary_erosion(same, iterations=1)
+    c = (np.arange(n) * spacing + spacing * 0.5).astype(int).clip(0, S - 1)
+    sub = np.ix_(c, c)
+    t = np.where(same[sub], crop[sub], 0).astype(np.uint8)
+    ang = (np.mod(theta_block[blocks[sub]], math.pi) / math.pi * 255.0).astype(np.uint8)
+    shade = ((_hash(ids[sub], 17) % 256)).astype(np.uint8)
+    return np.stack([t, ang, shade], axis=-1)

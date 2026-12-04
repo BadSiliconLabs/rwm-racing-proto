@@ -47,8 +47,9 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
     meets the terrain, and nothing grows on roads.
 - **Farmland like the cadastre** (`tools/farmland.py`): fields are cut inside the blocks between
   roads, tracks and water into long, irregular strips. Each block has its own orientation, and the
-  strips have staggered ends and wavy edges. Each parcel grows maize, wheat or soy (drawn as 3D
-  rows along the field), or is ploughed bare or meadow; about 7% are poplar plantations, with the
+  strips have staggered ends and wavy edges. Each parcel grows maize, wheat or soy, or is ploughed bare or
+  meadow. Crops are drawn as a canopy at crop height, closed by a wall of plants at the field
+  edge, with rows and stalks drawn by a shader aligned to each field; about 7% are poplar plantations, with the
   trees in rows on mown grass.
 - **Fossi:** drainage ditches along roughly a third of the long field edges and along most roads
   through open country. They are carved into the ground and about two thirds hold a little water.

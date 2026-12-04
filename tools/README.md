@@ -45,6 +45,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 | `roads.json` | road and track centre lines (x, y, z every 2 m), width, kind, bridge and ford index ranges |
 | `junctions.json` | junction patches: x, y, z, radius |
 | `detail.png` | tiling close-up detail texture per surface type |
+| `crop_grid.bin` | uint8 per height cell: crop type, row direction, per-field shade |
 | `meta.json` | sizes, scales, points of interest, data attribution |
 
 What the bake does (road and river network code is in `network.py`):

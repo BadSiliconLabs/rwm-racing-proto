@@ -368,12 +368,9 @@ def finish_maps(lc, h, level_ext, chains, farmland, rng):
     var = ((ids * 2654435761 % 1000003) % 21 - 10).astype(np.float32)
     fc = crop_lut[crop] + var[..., None] * 1.2
     col[field] = fc[field]
-    rows = (np.mod(pu, 1.6) < 0.45) & np.isin(crop, (1, 2, 3, 4)) & field
-    col[rows] *= 0.88
     # poplar plantations: mown grass between the tree rows
     plant = (crop == 6) & (surf == 7)
     col[plant] = np.array([98, 128, 64], np.float32) + var[plant][..., None] * 1.5
-    col[plant & (np.mod(pu, 6.0) < 1.2)] *= 0.86
     # fossi: damp dark green banks
     ditch = ditch_s & (surf < 5)
     col[ditch] = col[ditch] * 0.45 + np.array([70, 92, 52], np.float32) * 0.55
@@ -597,8 +594,8 @@ def main():
     road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
     ditch_s = farm.fossi(ids, strip_key, lc, all_chains, road_clear, rng, S)
     h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng, road_d=road_d)
-    rows = farm.crop_rows(ids, crop, ptheta, pblocks)
-    print(f"  parcels {len(np.unique(ids)) - 1}, ditch px {int(ditch_s.sum())}, crop rows {len(rows)}")
+    canopy = farm.crop_grid(ids, crop, ptheta, pblocks, ditch_s | separators, SPACING, N)
+    print(f"  parcels {len(np.unique(ids)) - 1}, ditch px {int(ditch_s.sum())}, canopy cells {int((canopy[..., 0] > 0).sum())}")
 
     # check: no water surface (river, ditch) above any road, outside deliberate fords
     flooded, total = 0, 0
@@ -628,9 +625,9 @@ def main():
     Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
     Image.fromarray(make_detail(rng), "L").convert("RGB").save(os.path.join(args.out, "detail.png"), optimize=True)
     trees.tofile(os.path.join(args.out, "trees.bin"))
-    crop_out = rows.copy()
-    crop_out[:, 0:4] -= S / 2
-    crop_out.astype(np.float32).tofile(os.path.join(args.out, "crops.bin"))
+    canopy.astype(np.uint8).tofile(os.path.join(args.out, "crop_grid.bin"))
+    if os.path.exists(os.path.join(args.out, "crops.bin")):
+        os.remove(os.path.join(args.out, "crops.bin"))
     road_json = []
     for c in all_chains:
         flat = []
