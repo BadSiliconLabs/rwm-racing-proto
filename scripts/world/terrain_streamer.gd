@@ -367,6 +367,7 @@ const MAIZE_CREST := 0.35   ## ragged plant tips above the flat maize top
 var _crop_dirty := {}       # Vector2i chunk -> true
 var _crop_jobs := {}        # task id -> chunk
 var _crop_done: Array = []
+var _noise_cache := {}      # Vector2i chunk -> [height noise, edge noise] (per-corner)
 
 
 ## Flatten crops under these points (usually the car's footprint) and queue
@@ -462,6 +463,31 @@ func _crop_arrays(cc: Vector2i) -> Array:
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var cn := n + 1                          # corners per side
+	# irregularity, from world position so neighbouring chunks agree:
+	#  hn: canopy height (two octaves), wn: edge wobble. Never changes for a
+	#  chunk, so it is cached (trample rebuilds reuse it).
+	var hn: PackedFloat32Array
+	var wn: PackedFloat32Array
+	_mutex.lock()
+	var cached = _noise_cache.get(cc)
+	_mutex.unlock()
+	if cached != null:
+		hn = cached[0]
+		wn = cached[1]
+	else:
+		hn = PackedFloat32Array()
+		hn.resize(cn * cn)
+		wn = PackedFloat32Array()
+		wn.resize(cn * cn)
+		for z in cn:
+			for x in cn:
+				var px := (cx0 + x) * sp - half
+				var pz := (cz0 + z) * sp - half
+				hn[z * cn + x] = _vnoise(px, pz, 11.0, 7) * 0.7 + _vnoise(px, pz, 4.0, 13) * 0.3
+				wn[z * cn + x] = _vnoise(px, pz, 6.0, 29)
+		_mutex.lock()
+		_noise_cache[cc] = [hn, wn]
+		_mutex.unlock()
 	for sid_v in present:
 		var sid: int = sid_v
 		var t: int = sid / 2
@@ -485,6 +511,21 @@ func _crop_arrays(cc: Vector2i) -> Array:
 			for x in range(1, cn - 1):
 				var i := z * cn + x
 				fb[i] = f[i] * 0.5 + (f[i - 1] + f[i + 1] + f[i - cn] + f[i + cn]) * 0.125
+				# meandering edges: nudge the field where it is neither fully in nor out
+				if fb[i] > 0.02 and fb[i] < 0.98:
+					fb[i] += (wn[i] - 0.5) * 0.45
+		# canopy height per corner: rises and dips, thin spots, lodged wheat
+		var amp: float = 0.25
+		if not flat:
+			amp = {1: 0.14, 2: 0.15, 3: 0.2}.get(t, 0.1)
+		var hc := PackedFloat32Array()
+		hc.resize(cn * cn)
+		for i in cn * cn:
+			var v := hn[i]
+			var hh := ht * (1.0 + (v - 0.5) * 2.0 * amp)
+			if v < 0.18 and not flat:
+				hh *= 0.55 if t == 2 else 0.8      # lodged wheat / thin patches
+			hc[i] = hh
 		# march the cells inside the chunk
 		for z in range(M, M + chunk_cells):
 			for x in range(M, M + chunk_cells):
@@ -501,11 +542,10 @@ func _crop_arrays(cc: Vector2i) -> Array:
 					var gx := clampi(cx0 + x, 0, gmax - 1)
 					var gz := clampi(cz0 + z, 0, gmax - 1)
 					var hts := world.heights
-					var yo := ht - 0.05
-					var qa := Vector3(wx, hts[gz * g + gx] + yo, wz)
-					var qb := Vector3(wx + sp, hts[gz * g + gx + 1] + yo, wz)
-					var qc := Vector3(wx + sp, hts[(gz + 1) * g + gx + 1] + yo, wz + sp)
-					var qd := Vector3(wx, hts[(gz + 1) * g + gx] + yo, wz + sp)
+					var qa := Vector3(wx, hts[gz * g + gx] - 0.05 + hc[z * cn + x], wz)
+					var qb := Vector3(wx + sp, hts[gz * g + gx + 1] - 0.05 + hc[z * cn + x + 1], wz)
+					var qc := Vector3(wx + sp, hts[(gz + 1) * g + gx + 1] - 0.05 + hc[(z + 1) * cn + x + 1], wz + sp)
+					var qd := Vector3(wx, hts[(gz + 1) * g + gx] - 0.05 + hc[(z + 1) * cn + x], wz + sp)
 					verts.append_array([qa, qb, qc, qa, qc, qd])
 					var cq := Color(shade[z * n + x], shade[z * n + x], shade[z * n + x])
 					var uq := Vector2(angle[z * n + x], float(t))
@@ -544,9 +584,16 @@ func _crop_arrays(cc: Vector2i) -> Array:
 				var uv := Vector2(angle[ref], float(t))
 				var top_flag := 2.0 if flat else 1.0
 				# top: fan over the inside polygon
+				var h0 := hc[z * cn + x]
+				var h1 := hc[z * cn + x + 1]
+				var h2 := hc[(z + 1) * cn + x + 1]
+				var h3 := hc[(z + 1) * cn + x]
 				var top: Array[Vector3] = []
 				for q in poly:
-					top.append(Vector3(q.x, world.height_at(q.x, q.y) - 0.05 + ht, q.y))
+					var qu := clampf((q.x - wx) / sp, 0.0, 1.0)
+					var qw := clampf((q.y - wz) / sp, 0.0, 1.0)
+					var qh := lerpf(lerpf(h0, h1, qu), lerpf(h3, h2, qu), qw)
+					top.append(Vector3(q.x, world.height_at(q.x, q.y) - 0.05 + qh, q.y))
 				for k in range(1, top.size() - 1):
 					verts.append_array([top[0], top[k], top[k + 1]])
 					for _i in 3:
@@ -577,11 +624,19 @@ func _crop_arrays(cc: Vector2i) -> Array:
 					# standing maize: the wall rises a little above the flat top and the
 					# shader cuts that crest into ragged plant tips (no holes below the top)
 					var crest := MAIZE_CREST if (t == 1 and not flat) else 0.0
-					var t0 := b0 + Vector3(0, ht + crest, 0)
-					var t1 := b1 + Vector3(0, ht + crest, 0)
+					var u0 := clampf((p0.x - wx) / sp, 0.0, 1.0)
+					var w0 := clampf((p0.y - wz) / sp, 0.0, 1.0)
+					var u1 := clampf((p1.x - wx) / sp, 0.0, 1.0)
+					var w1 := clampf((p1.y - wz) / sp, 0.0, 1.0)
+					var hp0 := lerpf(lerpf(h0, h1, u0), lerpf(h3, h2, u0), w0)
+					var hp1 := lerpf(lerpf(h0, h1, u1), lerpf(h3, h2, u1), w1)
+					var t0 := b0 + Vector3(0, hp0 + crest, 0)
+					var t1 := b1 + Vector3(0, hp1 + crest, 0)
 					var n3 := Vector3(nrm.x, 0, nrm.y)
 					verts.append_array([b0, b1, t1, b0, t1, t0])
-					var wall_kind := 0.25 if crest > 0.0 else 0.0
+					var wall_kind := 0.0
+					if crest > 0.0:
+						wall_kind = clampf(((hp0 + hp1) * 0.5) / ((hp0 + hp1) * 0.5 + crest), 0.11, 0.99)
 					for fr in [0.0, 0.0, 1.0, 0.0, 1.0, 1.0]:
 						norms.append(n3)
 						cols.append(col)
@@ -590,6 +645,29 @@ func _crop_arrays(cc: Vector2i) -> Array:
 	if verts.is_empty():
 		return []
 	return [verts, norms, cols, uvs, uv2s]
+
+
+static func _hash2(ix: int, iz: int, seed: int) -> float:
+	var h := (ix * 374761393 + iz * 668265263 + seed * 2147483647) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	return float(h & 0xffff) / 65535.0
+
+
+## Smooth value noise in 0..1 at world (x, z) with feature size `scale` metres.
+static func _vnoise(x: float, z: float, scale: float, seed: int) -> float:
+	var fx := x / scale
+	var fz := z / scale
+	var ix := int(floor(fx))
+	var iz := int(floor(fz))
+	var tx := fx - ix
+	var tz := fz - iz
+	tx = tx * tx * (3.0 - 2.0 * tx)
+	tz = tz * tz * (3.0 - 2.0 * tz)
+	var a := _hash2(ix, iz, seed)
+	var b := _hash2(ix + 1, iz, seed)
+	var c := _hash2(ix, iz + 1, seed)
+	var d := _hash2(ix + 1, iz + 1, seed)
+	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), tz)
 
 
 func _make_crop_material() -> ShaderMaterial:
@@ -633,10 +711,17 @@ void fragment() {
 		// ragged plant tips: only in the crest ABOVE the flat canopy top, so the
 		// wall below the top is always closed (no holes into the field)
 		if (part.x > 0.1) {
-			float top = 2.0 / (2.0 + 0.35);
+			// part.x carries this wall's top-of-canopy fraction (below it: always solid)
+			float top = part.x;
 			if (part.y > top + (1.0 - top) * stalk) { discard; }
 		}
 	}
+	// larger patches of drier / greener crop
+	vec2 q = wpos.xz / 14.0;
+	vec2 qi = floor(q);
+	vec2 qf = smoothstep(0.0, 1.0, fract(q));
+	float pa = mix(mix(hash(qi), hash(qi + vec2(1.0, 0.0)), qf.x), mix(hash(qi + vec2(0.0, 1.0)), hash(qi + vec2(1.0, 1.0)), qf.x), qf.y);
+	c *= mix(vec3(0.9, 0.94, 0.86), vec3(1.07, 1.03, 0.92), pa);
 	ALBEDO = c * COLOR.rgb;
 	ROUGHNESS = 1.0;
 }
