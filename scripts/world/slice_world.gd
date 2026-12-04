@@ -16,6 +16,7 @@ var water: PackedFloat32Array
 var surface: PackedByteArray
 var trees: PackedFloat32Array
 var crop_grid: PackedByteArray    ## per height cell: crop type (1 maize, 2 wheat, 3 soy), row angle, shade
+var trampled: PackedByteArray      ## per height cell: 1 once a car has driven through the crop (world state)
 var half: float
 
 ## Set by TimeWeather; wind_at() reads these so the simulation stays a pure function of sim time.
@@ -40,6 +41,8 @@ func load_data() -> bool:
 	trees = FileAccess.get_file_as_bytes(DIR + "trees.bin").to_float32_array()
 	if FileAccess.file_exists(DIR + "crop_grid.bin"):
 		crop_grid = FileAccess.get_file_as_bytes(DIR + "crop_grid.bin")
+	trampled = PackedByteArray()
+	trampled.resize(grid * grid)
 	return heights.size() == grid * grid and surface.size() == surf_size * surf_size
 
 
@@ -79,6 +82,39 @@ func normal_at(x: float, z: float) -> Vector3:
 
 func in_bounds(x: float, z: float, margin := 0.0) -> bool:
 	return absf(x) < half - margin and absf(z) < half - margin
+
+
+# --- crops ----------------------------------------------------------------------------
+## Flatten the crops under these points. Returns the height cells that changed.
+func trample(points: Array) -> Array[Vector2i]:
+	var changed: Array[Vector2i] = []
+	if crop_grid.is_empty():
+		return changed
+	for p in points:
+		var ix := int((p.x + half) / spacing)
+		var iz := int((p.z + half) / spacing)
+		if ix < 0 or iz < 0 or ix >= grid - 1 or iz >= grid - 1:
+			continue
+		var i := iz * grid + ix
+		if crop_grid[i * 3] != 0 and trampled[i] == 0:
+			trampled[i] = 1
+			changed.append(Vector2i(ix, iz))
+	return changed
+
+
+## Extra rolling resistance (m/s²) from crops: maize pushes back most.
+func crop_drag_at(x: float, z: float) -> float:
+	if crop_grid.is_empty():
+		return 0.0
+	var ix := clampi(int((x + half) / spacing), 0, grid - 1)
+	var iz := clampi(int((z + half) / spacing), 0, grid - 1)
+	var i := iz * grid + ix
+	var t := crop_grid[i * 3]
+	if t == 0:
+		return 0.0
+	if trampled[i] == 1:
+		return 0.3
+	return [0.0, 2.6, 1.2, 0.8][t]
 
 
 # --- WorldQuery ------------------------------------------------------------------

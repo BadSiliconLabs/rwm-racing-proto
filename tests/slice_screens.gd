@@ -47,6 +47,7 @@ func _setup_list() -> void:
 		["16_maize", _crop_spot(1, 0.0), _crop_spot(1, 40.0), 10.5, [], 1.6, "cam_far"],
 		["17_wheat", _crop_spot(2, 0.0), _crop_spot(2, 40.0), 17.0, [], 1.6, "cam_far"],
 		["18_poplars", _poplar_spot(-25.0), _poplar_spot(0.0), 9.5, [], 1.6, "cam_far"],
+		["20_village", _village(36.0), _village(0.0), 11.0, [], 1.6, "cam_far"],
 		["09_garage", lm.workshop_zone.global_position, lm.workshop_zone.global_position + Vector3(1, 0, 0), 11.0, [], 1.0, "garage"],
 	]
 
@@ -90,6 +91,22 @@ func _poplar_spot(back: float) -> Vector3:
 			bd = d
 			best = Vector3(t[i], 0, t[i + 1])
 	return best + Vector3(back, 0, back * 0.6)
+
+
+## Looking at the densest cluster of town buildings from `back` metres away.
+func _village(back: float) -> Vector3:
+	var list: Array = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "buildings.json"))
+	var best: Dictionary = list[0]
+	var bn := -1
+	for b in list:
+		var n := 0
+		for o in list:
+			if Vector2(o.x - b.x, o.z - b.z).length() < 45.0:
+				n += 1
+		if n > bn:
+			bn = n
+			best = b
+	return Vector3(best.x, 0, best.z) + Vector3(back * 0.8, 0, back * 0.6)
 
 
 var _roads_cache: Array = []

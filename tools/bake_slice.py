@@ -26,6 +26,7 @@ import argparse, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import network as net
 import farmland as farm
+import buildings as bld
 import numpy as np
 import tifffile
 from PIL import Image, ImageDraw
@@ -255,6 +256,7 @@ def clip_to_map(c, margin=6.0):
 
 def parse_osm(osm, args):
     areas = {k: [] for k in AREA_ORDER}
+    areas["industrial"] = []
     water_polys, quarries, roads, tracks, waterways = [], [], [], [], []
     for el in osm["elements"]:
         t = el.get("tags", {})
@@ -283,6 +285,8 @@ def parse_osm(osm, args):
             water_polys.append((outer, inner))
             continue
         areas[k].append((outer, inner))
+        if t.get("landuse") == "industrial":
+            areas["industrial"].append((outer, inner))
         if t.get("landuse") == "quarry":
             quarries.extend(outer)
     return areas, water_polys, quarries, roads, tracks, waterways
@@ -466,7 +470,7 @@ def main():
     ap.add_argument("--osm", required=True)
     ap.add_argument("--out", default="data/slice")
     ap.add_argument("--preview", default=None, help="optional path for a preview PNG")
-    ap.add_argument("--max-tracks", type=int, default=260)
+    ap.add_argument("--max-track-km", type=float, default=14.0, help="total length of gravel tracks kept (game km)")
     ap.add_argument("--tertiary", action="store_true", help="also include tertiary roads")
     args = ap.parse_args()
     rng = np.random.default_rng(1977)
@@ -490,18 +494,23 @@ def main():
         c["pts"] = net.smooth_line(net.resample(c["pts"], 2.0), 1.5)
     chains, clusters = net.cluster_junctions(chains, junctions)
     chains = net.drop_parallel_duplicates(chains)
-    # tracks: only those running through the open gravel / magredi
-    kept = []
-    for c in track_ways:
-        mx, my = c[len(c) // 2]
-        if lc[int(np.clip(my, 0, S - 1)), int(np.clip(mx, 0, S - 1))] in (2, 3):
-            kept.append((c, "track", 3.0))
-        if len(kept) >= args.max_tracks:
+    # tracks: whole tracks (not single map pieces) that run mostly through the
+    # open gravel / magredi, so a track never loses a piece in the middle
+    all_tracks, _ = net.build_chains([(c, "track", 3.0) for c in track_ways])
+    track_chains, budget = [], args.max_track_km * 1000.0
+    for c in sorted(all_tracks, key=net.chain_length, reverse=True):
+        pts = net.resample(c["pts"], 4.0)
+        xi = np.clip(pts[:, 0].astype(int), 0, S - 1)
+        yi = np.clip(pts[:, 1].astype(int), 0, S - 1)
+        if np.isin(lc[yi, xi], (2, 3)).mean() < 0.6 or net.chain_length(c) < 12.0:
+            continue
+        if budget <= 0:
             break
-    track_chains, _ = net.build_chains(kept)
-    for c in track_chains:
+        budget -= net.chain_length(c)
         c["pts"] = net.smooth_line(net.resample(c["pts"], 2.0), 1.5)
         c["start"] = c["end"] = None
+        track_chains.append(c)
+    joined_t = net.join_gaps(track_chains)
     sd_r, gx_r, gy_r = net.signed_distance(wet | shingle, SPACING)
     sd_t, gx_t, gy_t = net.signed_distance(wet, SPACING)
     stats = {"bridges": 0, "fords": 0, "pushed": 0}
@@ -513,6 +522,8 @@ def main():
             if len(before) != len(c["pts"]) or np.abs(before - c["pts"]).max() > 0.5:
                 stats["pushed"] += 1
     chains, clusters = net.finalize_junctions(chains, clusters)
+    joined_r = net.join_gaps(chains)
+    print(f"  joined gaps: {joined_r} roads, {joined_t} tracks")
     for c in chains:
         c["pts"] = net.resample(c["pts"], 2.0)
     radius = net.trim_at_junctions(chains, clusters)
@@ -581,6 +592,23 @@ def main():
             total += int((~span).sum())
     print(f"  ground above road surface: {bad} of {total} samples")
 
+    print("buildings...")
+    ind_img = Image.new("L", (S, S), 0)
+    di_ = ImageDraw.Draw(ind_img)
+    for outer, inner in areas["industrial"]:
+        for r_ in outer:
+            di_.polygon(r_, fill=1)
+    industrial = np.array(ind_img) > 0
+    sidx_ = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
+    road_d_s = road_d[np.ix_(sidx_, sidx_)]
+    hx, hy = lonlat_to_px(12.902, 46.111)
+    buildings = bld.place(lc, industrial, road_d_s, wet_s, (hx, hy), 150.0, rng, S)
+    near_bld = bld.footprint_mask(buildings, S, margin=7.0)
+    # town ground with nothing on it becomes gardens and grass, not bare paving
+    lc = np.where((lc == 8) & ~near_bld & (road_d_s > 6.0), 0, lc).astype(np.uint8)
+    roofs = bld.footprint_mask(buildings, S)
+    print(f"  {len(buildings)} buildings ({sum(b['k'] == 1 for b in buildings)} sheds)")
+
     print("farmland: parcels, fossi, crops...")
     sep_img = Image.fromarray(wet_s.astype(np.uint8), "L")
     sd_ = ImageDraw.Draw(sep_img)
@@ -616,7 +644,13 @@ def main():
 
     print("surfaces, colour, trees...")
     surf, col, depth = finish_maps(lc, h, level_ext, all_chains, (ids, crop, pu, ditch_s), rng)
-    trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s)
+    # roofs on the map texture (terra-cotta for houses, grey for sheds)
+    col = col.copy()
+    shed_m = bld.footprint_mask([b for b in buildings if b["k"] == 1], S)
+    col[roofs & ~shed_m] = (150, 82, 62)
+    col[shed_m] = (128, 130, 132)
+    json.dump(buildings, open(os.path.join(args.out, "buildings.json"), "w"), separators=(",", ":"))
+    trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s | bld.footprint_mask(buildings, S, margin=3.0))
     pois = find_pois(surf, h, quarries)
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))

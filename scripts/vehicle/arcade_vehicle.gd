@@ -221,7 +221,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		else:
 			g *= t.onroad_grip_mult
 		s_grip += g
-		s_drag += d
+		s_drag += d + world.crop_drag_at(w.contact_point.x, w.contact_point.z)
 		s_accel += sp.accel
 		s_rough += sp.rough
 		contact_y += w.contact_point.y

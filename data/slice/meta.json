@@ -28,22 +28,22 @@
     "9": "track"
   },
   "surface_pixels": {
-    "grass": 53037,
-    "asphalt": 115480,
-    "gravel": 271261,
-    "magredi": 253686,
-    "field": 2524613,
-    "water": 189432,
-    "deep_water": 120655,
-    "woods": 494134,
-    "town": 134117,
-    "track": 37889
+    "grass": 110636,
+    "asphalt": 115707,
+    "gravel": 270562,
+    "magredi": 248760,
+    "field": 2478032,
+    "water": 214108,
+    "deep_water": 121201,
+    "woods": 522399,
+    "town": 74442,
+    "track": 38457
   },
-  "trees": 9610,
-  "roads": 363,
+  "trees": 10396,
+  "roads": 269,
   "junctions": 17,
   "bridges": 11,
-  "fords": 40,
+  "fords": 45,
   "pois": {
     "hamlet": {
       "x": 236.0,
@@ -54,7 +54,7 @@
     "monolith": {
       "x": -826.0,
       "z": 483.0,
-      "y": 19.653896447013466
+      "y": 19.611120223999023
     },
     "floating_rock": {
       "x": -30.373585696467103,

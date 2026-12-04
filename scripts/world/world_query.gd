@@ -14,6 +14,11 @@ func water_level_at(_x: float, _z: float) -> float:
 	return -INF
 
 
+## Extra rolling resistance from vegetation such as crops (m/s²).
+func crop_drag_at(_x: float, _z: float) -> float:
+	return 0.0
+
+
 ## Wind as an acceleration (m/s²) for a car-sized object. `time` is sim time in seconds.
 func wind_at(_pos: Vector3, _time: float) -> Vector3:
 	return Vector3.ZERO

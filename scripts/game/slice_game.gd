@@ -49,6 +49,11 @@ func _ready() -> void:
 	world_root.add_child(roads)
 	roads.build(world)
 
+	var town := TownBuildings.new()
+	town.name = "Town"
+	world_root.add_child(town)
+	town.build(world)
+
 	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
 	world_root.add_child(landmarks)
@@ -162,6 +167,14 @@ func _process(_dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	if car == null:
 		return
+	# crops give way under the car
+	if car.grounded_count > 0 and car.linear_velocity.length() > 0.6:
+		var xf := car.global_transform
+		var pts := []
+		for lx: float in [-0.7, 0.0, 0.7]:
+			for lz: float in [-1.6, -0.5, 0.6, 1.6]:
+				pts.append(xf * Vector3(lx, 0, lz))
+		streamer.trample(pts)
 	var slow := car.linear_velocity.length() < 2.0
 	# petrol station: stop under the canopy to refuel
 	if landmarks.fuel_zone.overlaps_body(car) and slow:

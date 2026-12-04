@@ -17,6 +17,7 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 | ![](screenshots/slice/13_ford.png) | ![](screenshots/slice/14_junctions_from_above.png) |
 | ![](screenshots/slice/16_maize.png) | ![](screenshots/slice/18_poplars.png) |
 | ![](screenshots/slice/17_wheat.png) | ![](screenshots/slice/19_fields_from_above.png) |
+| ![](screenshots/slice/21_maize_lane.png) | ![](screenshots/slice/20_village.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
 **The world: 2 × 2 km built from real data**
@@ -51,6 +52,15 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
   meadow. Crops are drawn as a canopy at crop height, closed by a wall of plants at the field
   edge, with rows and stalks drawn by a shader aligned to each field; about 7% are poplar plantations, with the
   trees in rows on mown grass.
+- **Crops give way:** driving through a field flattens the crops under the car and opens a lane.
+  Maize leaves knee-high bent stalks, wheat lies flat and soy goes to bare ground. Standing crops
+  slow the car a little (maize most). The trampled state is per 2 m cell and lives in the world
+  data, ready for multiplayer.
+- **Villages:** the mapped residential and industrial areas get houses (windows, shutters, tiled
+  roofs) facing their streets and sheds on industrial land, with collision; empty town ground
+  becomes gardens.
+- **Road gaps joined:** road pieces that stop and restart with a strip of field between them are
+  joined into one road (61 gaps down to 2).
 - **Fossi:** drainage ditches along roughly a third of the long field edges and along most roads
   through open country. They are carved into the ground and about two thirds hold a little water.
 - **Road joins are welded:** pieces that continue into each other meet at the same height. Hard

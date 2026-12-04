@@ -74,6 +74,7 @@ func _process(_dt: float) -> void:
 	var a: Node3D = view_anchor if is_instance_valid(view_anchor) else anchors[0]
 	if is_instance_valid(a):
 		_update_center(a.global_position, false)
+	_update_crop_rebuilds()
 	# collect finished background builds
 	for id in _tasks.keys():
 		if WorkerThreadPool.is_task_completed(id):
@@ -310,26 +311,33 @@ func _add_chunk(d: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		node.add_child(mmi)
-	var cm: Array = d.get("crop", [])
-	if not cm.is_empty():
-		var ca := []
-		ca.resize(Mesh.ARRAY_MAX)
-		ca[Mesh.ARRAY_VERTEX] = cm[0]
-		ca[Mesh.ARRAY_NORMAL] = cm[1]
-		ca[Mesh.ARRAY_COLOR] = cm[2]
-		ca[Mesh.ARRAY_TEX_UV] = cm[3]
-		ca[Mesh.ARRAY_TEX_UV2] = cm[4]
-		var cmesh := ArrayMesh.new()
-		cmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca)
-		var cmi := MeshInstance3D.new()
-		cmi.mesh = cmesh
-		cmi.material_override = _crop_mat
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cmi := _crop_mesh(d.get("crop", []))
+	if cmi:
 		node.add_child(cmi)
 	add_child(node)
 	if _visual.has(cc):
 		(_visual[cc].node as Node).queue_free()
-	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false)}
+	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false), "crop_node": cmi}
+
+
+func _crop_mesh(cm: Array) -> MeshInstance3D:
+	if cm.is_empty():
+		return null
+	var ca := []
+	ca.resize(Mesh.ARRAY_MAX)
+	ca[Mesh.ARRAY_VERTEX] = cm[0]
+	ca[Mesh.ARRAY_NORMAL] = cm[1]
+	ca[Mesh.ARRAY_COLOR] = cm[2]
+	ca[Mesh.ARRAY_TEX_UV] = cm[3]
+	ca[Mesh.ARRAY_TEX_UV2] = cm[4]
+	var cmesh := ArrayMesh.new()
+	cmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ca)
+	var cmi := MeshInstance3D.new()
+	cmi.name = "Crops"
+	cmi.mesh = cmesh
+	cmi.material_override = _crop_mat
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return cmi
 
 
 # --- trees ---------------------------------------------------------------------------------
@@ -352,12 +360,64 @@ func _bucket_trees() -> void:
 ## maize top come from the crop shader, aligned to each field's direction.
 ## Pure data (runs on worker threads).
 const CROP_HEIGHT := {1: 2.0, 2: 0.8, 3: 0.5}
+## after a car went through: maize leaves bent stalks, wheat lies flat, soy is gone
+const CROP_BENT := {1: 0.35, 2: 0.12, 3: 0.0}
+
+var _crop_dirty := {}       # Vector2i chunk -> true
+var _crop_jobs := {}        # task id -> chunk
+var _crop_done: Array = []
+
+
+## Flatten crops under these points (usually the car's footprint) and queue
+## a canopy rebuild for the chunks that changed.
+func trample(points: Array) -> void:
+	for cell in world.trample(points):
+		_crop_dirty[Vector2i(cell.x / chunk_cells, cell.y / chunk_cells)] = true
+
+
+func _crop_job(cc: Vector2i) -> void:
+	var arr := _crop_arrays(cc)
+	_mutex.lock()
+	_crop_done.append({"cc": cc, "crop": arr})
+	_mutex.unlock()
+
+
+func _update_crop_rebuilds() -> void:
+	for id in _crop_jobs.keys():
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+			_crop_jobs.erase(id)
+	for cc in _crop_dirty.keys():
+		if _crop_jobs.values().has(cc):
+			continue
+		_crop_dirty.erase(cc)
+		if _visual.has(cc) and _visual[cc].get("crops", false):
+			var id := WorkerThreadPool.add_task(_crop_job.bind(cc), false, "crops")
+			_crop_jobs[id] = cc
+	_mutex.lock()
+	var ready := _crop_done
+	_crop_done = []
+	_mutex.unlock()
+	for d in ready:
+		var cc: Vector2i = d.cc
+		if not _visual.has(cc):
+			continue
+		var node: Node3D = _visual[cc].node
+		var old = _visual[cc].get("crop_node")
+		if is_instance_valid(old):
+			node.remove_child(old)
+			old.queue_free()
+		var mi := _crop_mesh(d.crop)
+		if mi:
+			node.add_child(mi)
+		_visual[cc]["crop_node"] = mi
 
 
 func _crop_arrays(cc: Vector2i) -> Array:
 	var cg := world.crop_grid
 	if cg.is_empty():
 		return []
+	var tr := world.trampled
 	var g := world.grid
 	var hts := world.heights
 	var sp := world.spacing
@@ -382,7 +442,10 @@ func _crop_arrays(cc: Vector2i) -> Array:
 			var t := cg[k]
 			if t == 0:
 				continue
-			var ht: float = CROP_HEIGHT.get(int(t), 0.6)
+			var flat := tr[gz * g + gx] == 1
+			var ht: float = CROP_BENT.get(int(t), 0.0) if flat else CROP_HEIGHT.get(int(t), 0.6)
+			if ht <= 0.01:
+				continue
 			var ang := float(cg[k + 1]) / 255.0 * PI
 			var shade := 0.9 + 0.2 * float(cg[k + 2]) / 255.0
 			var col := Color(shade, shade, shade)
@@ -402,7 +465,7 @@ func _crop_arrays(cc: Vector2i) -> Array:
 				norms.append(Vector3.UP)
 				cols.append(col)
 				uvs.append(uv)
-				uv2s.append(Vector2(1.0, 1.0))
+				uv2s.append(Vector2(2.0 if flat else 1.0, 1.0))
 			# walls where the field ends (neighbour has no crop or a different one)
 			var sides := [
 				[0, -1, Vector3(x0, h00, z0), Vector3(x0 + sp, h10, z0), Vector3(0, 0, -1)],
@@ -413,8 +476,13 @@ func _crop_arrays(cc: Vector2i) -> Array:
 			for sd in sides:
 				var nx: int = clampi(gx + sd[0], 0, gmax - 1)
 				var nz: int = clampi(gz + sd[1], 0, gmax - 1)
-				if cg[(nz * g + nx) * 3] == t:
-					continue
+				var ni := nz * g + nx
+				var nt := cg[ni * 3]
+				var nh := 0.0
+				if nt != 0:
+					nh = CROP_BENT.get(int(nt), 0.0) if tr[ni] == 1 else CROP_HEIGHT.get(int(nt), 0.6)
+				if nh >= ht - 0.01:
+					continue          # the neighbour is as tall: no wall needed here
 				var p0: Vector3 = sd[2]
 				var p1: Vector3 = sd[3]
 				var q0 := p0 + Vector3(0, ht, 0)
@@ -459,7 +527,11 @@ void fragment() {
 	float row = 0.5 + 0.5 * cos(across * 6.2832);
 	float clump = hash(floor(vec2(across, along / (spacing * 1.3))));
 	vec3 c;
-	if (part.x > 0.5) {
+	if (part.x > 1.5) {
+		// flattened by a car: drier, broken stalks lying around
+		float lying = hash(floor(wpos.xz * 2.5));
+		c = mix(low, high, 0.35 + 0.45 * lying) * vec3(1.08, 1.0, 0.78);
+	} else if (part.x > 0.5) {
 		c = mix(low, high, mix(0.6, row * 0.75 + clump * 0.25, aa));
 	} else {
 		// field edge: stalks, darker toward the ground

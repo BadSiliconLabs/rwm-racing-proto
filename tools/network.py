@@ -649,6 +649,60 @@ def finalize_junctions(chains, clusters):
     return chains, real
 
 
+def join_gaps(chains, max_gap=25.0):
+    """Join road pieces that stop and restart: two free ends facing each other
+    within `max_gap`, with no other road between them, become one road.
+    Returns the number of joins."""
+    joins = 0
+    while True:
+        ends = []
+        for ci, c in enumerate(chains):
+            p = c["pts"]
+            if len(p) < 2:
+                continue
+            for which, idx, nb in (("start", 0, 1), ("end", len(p) - 1, len(p) - 2)):
+                if c.get(which) is not None:
+                    continue
+                t = p[idx] - p[nb]
+                t = t / (np.hypot(*t) + 1e-9)
+                ends.append((ci, which, p[idx], t, c["kind"] == "track"))
+        if len(ends) < 2:
+            return joins
+        E = np.array([e[2] for e in ends])
+        T = np.array([e[3] for e in ends])
+        best = None
+        for a in range(len(ends)):
+            dv = E - E[a]
+            dist = np.hypot(dv[:, 0], dv[:, 1])
+            ok = (dist > 0.3) & (dist < max_gap)
+            ok &= np.array([e[0] != ends[a][0] and e[4] == ends[a][4] for e in ends])
+            if not ok.any():
+                continue
+            u = dv / np.maximum(dist, 1e-9)[:, None]
+            ok &= (u @ T[a] > 0.5) & (np.einsum("ij,ij->i", -u, T) > 0.5)
+            for b in np.nonzero(ok)[0]:
+                if best is None or dist[b] < best[0]:
+                    best = (dist[b], a, int(b))
+        if best is None:
+            return joins
+        _, a, b = best
+        ca, wa = ends[a][0], ends[a][1]
+        cb, wb = ends[b][0], ends[b][1]
+        A, B = chains[ca], chains[cb]
+        pa = A["pts"] if wa == "end" else A["pts"][::-1]
+        pb = B["pts"] if wb == "start" else B["pts"][::-1]
+        sa = A["start"] if wa == "end" else A["end"]
+        eb = B["end"] if wb == "start" else B["start"]
+        gap = resample(np.array([pa[-1], pb[0]]), 2.0)
+        joined = dict(A if A["width"] >= B["width"] else B)
+        joined["pts"] = np.concatenate([pa, gap[1:-1], pb])
+        joined["start"], joined["end"] = sa, eb
+        for i in sorted((ca, cb), reverse=True):
+            chains.pop(i)
+        chains.append(joined)
+        joins += 1
+
+
 def trim_at_junctions(chains, clusters):
     """Stop each road at the edge of its junction (the patch covers the middle).
     Returns per-junction radius."""
