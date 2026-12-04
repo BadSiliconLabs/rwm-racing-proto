@@ -42,15 +42,21 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 | `surface.bin` | uint8, 2048 × 2048 surface types (1 m), see `scripts/world/surfaces.gd` |
 | `color.png` | 2048 × 2048 terrain colour texture |
 | `trees.bin` | float32 records of x, z, kind (0 poplar, 1 broadleaf, 2 shrub), scale |
+| `roads.json` | road and track centre lines (x, y, z every 2 m), width, kind, bridge and ford index ranges |
+| `junctions.json` | junction patches: x, y, z, radius |
+| `detail.png` | tiling close-up detail texture per surface type |
 | `meta.json` | sizes, scales, points of interest, data attribution |
 
-What the bake does:
+What the bake does (road and river network code is in `network.py`):
 - Unmapped plain land becomes a patchwork of irregular field parcels, and about 7% of parcels
   become poplar plantations.
 - Towns and woods are smoothed, because the elevation model includes buildings and tree canopy.
-- Roads are flattened.
-- River beds are carved under the water. Channels wider than about 8 m get a deep core that
-  floods a stock engine.
+- Rivers: the water level is solved downhill-only and capped below the lowest nearby bank, then
+  the beds and banks are cut into the land (terrain is never raised).
+- Roads: merged into chains between junctions, smoothed, pushed out of riverbeds when running
+  alongside them, and crossings are classified as fords or bridges. Height profiles are
+  smoothed and reconciled at junctions, then cut into the terrain with flat corridors.
+- Surfaces, colours and trees are derived from the final heights, water and roads.
 
 ## Licences
 

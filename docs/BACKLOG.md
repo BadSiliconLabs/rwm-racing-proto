@@ -129,8 +129,12 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] The monolith sits at the edge of the magredi, so the nearby ground is mostly fields.
 - [ ] Part damage is paused because it didn't feel good. It needs a redesign before switching it
       back on (`damage_enabled` in the tuning). Engine flooding in deep water is still active.
-- [ ] Road junctions are overlapping ribbons, so markings cross each other; junction meshes are needed.
-- [ ] There are no bridges: roads cross rivers on solid causeways.
+- [ ] Junction patches are simple discs. Proper junction meshes (kerb radii, give-way lines)
+      come later.
+- [ ] Bridges are a single generic low-poly design. Where a road follows a gorge, the crossing
+      becomes a long curved viaduct.
+- [ ] Hills mapped as bare rock are drawn in the gravel colour; they need a rock material.
+- [ ] Roads pushed out of riverbeds can end up closer to fields or woods than in reality.
 - [ ] Upgrades are free at the workshop, because the economy is an open design question.
 - [ ] Only one timed-run route is stored at a time, with one ghost.
 - [ ] Wind doesn't yet move trees, dust or the camera; it only pushes the car.

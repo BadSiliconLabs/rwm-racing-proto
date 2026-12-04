@@ -13,20 +13,34 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 
 | | |
 |---|---|
-| ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/04_river_crossing.png) |
+| ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/12_bridge_side.png) |
+| ![](screenshots/slice/13_ford.png) | ![](screenshots/slice/14_junction.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
-| ![](screenshots/slice/10_country_road.png) | ![](screenshots/slice/12_river_bank.png) |
 
 **The world: 2 × 2 km built from real data**
 - 20 × 20 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
   Copernicus elevation model and OpenStreetMap; the pipeline is described in [tools/README.md](tools/README.md).
 - It includes the braided Tagliamento with live channels (some deep), the Meduna and Cellina
   gravel beds, the magredi, wooded hills in the north, field strips and poplar plantations.
-- **Rivers** have a water surface solved to only ever run downhill, sitting below raised banks,
-  with beds carved deeper toward the middle (up to about 1.15 m). The water colour shows depth.
-- **Roads** are built objects. Each has a height profile smoothed along its length, a flat
-  cross-section and graded shoulders, and crosses water on a causeway. They are drawn as their own
-  meshes: asphalt with edge lines and a dashed centre line, and gravel for tracks.
+- **Roads and rivers are generated together as one network** (`tools/network.py`):
+  - **Rivers cut into the land and never raise it.** The water surface only flows downhill and
+    never sits above its lowest bank. Beds deepen toward the middle (up to about 1.15 m), and the
+    water colour shows depth.
+  - **Roads are merged into continuous chains** between real junctions and smoothed into clean
+    curves. Roads that would run inside a riverbed are pushed out onto the bank; this happens
+    because roads keep their real width while the map shrinks 10x.
+  - **River crossings are classified.** Shallow streams, and tracks through the braided bed, get
+    **fords** where the road dips just under the water. The big rivers and deep channels get
+    **bridges**, with a deck, railings, piers, approach ramps and collision; the river flows
+    underneath.
+  - **Each road has a height profile** smoothed along its length, a flat cross-section and
+    graded shoulders. Roads meeting at a junction share its height, and junctions get an asphalt
+    patch so the markings stop cleanly.
+  - **Surfaces, colours and trees come from the final geometry.** The shoreline is where the water
+    meets the terrain, and nothing grows on roads.
+- **Local relief is softened.** Distances are 1:10 but heights 1:4, so slopes would otherwise
+  be 2.5x too steep. The elevation model is also cleaned of buildings and canopy, with no
+  high-frequency noise.
 - The terrain streams in 128 m chunks with 3 levels of detail and a per-frame build budget.
   Physics exists only around the car, and trees have collision.
 - Surface types change grip, rolling resistance and dust: asphalt, gravel, magredi, fields,

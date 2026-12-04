@@ -5,17 +5,26 @@ Inputs (downloaded separately, see tools/README.md):
   - Copernicus GLO-30 DEM tile N46 E012 (GeoTIFF)
   - OpenStreetMap extract for the bbox as Overpass JSON
 
+Roads and rivers are built as one network first (see network.py); the surface
+map, colour texture and trees are then derived from the final geometry so
+everything lines up.
+
 Outputs (in data/slice/):
   height.bin   float32 [N*N]   terrain height in game metres (grid spacing = SPACING)
   water.bin    float32 [N*N]   water surface height, or -1000 where dry
   surface.bin  uint8  [S*S]    surface class per game metre (see SURFACES)
   color.png    RGB    [S*S]    terrain colour texture (1 px = 1 game metre)
   trees.bin    float32 [T*4]   x, z, kind, scale
+  roads.json   road/track centre lines with height profiles, bridge and ford ranges
+  junctions.json  road junction patches (x, y, z, radius)
+  detail.png   per-surface tiling detail textures (vertical strip)
   meta.json    sizes, scales, points of interest, attribution
 
 Scale: distances 1:10, heights 1:VSCALE. Game X = east, game Z = south, origin = map centre.
 """
-import argparse, heapq, json, math, os, sys
+import argparse, json, math, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import network as net
 import numpy as np
 import tifffile
 from PIL import Image, ImageDraw
@@ -29,6 +38,7 @@ N = 1025                    # height grid vertices per side -> 2 m spacing
 SPACING = GAME_SIZE / (N - 1)
 S = 2048                    # surface/colour raster per side -> 1 m per px
 VSCALE = 4.0                # vertical compression
+RELIEF = 0.55               # extra compression of local relief (hills, terraces)
 
 SURFACES = {                # id: (name, rgb)
     0: ("grass", (104, 134, 74)),
@@ -148,241 +158,12 @@ def classify_area(t):
     return None
 
 
-# Area draw order: later wins.
-AREA_ORDER = [0, 4, 7, 3, 8, 2, 5]
-ROAD_WIDTH = {"motorway": 10, "trunk": 9, "primary": 8, "secondary": 7, "tertiary": 6}
-LINE_WATER_WIDTH = {"river": 11, "canal": 4, "stream": 2}
-
-
-def rasterize(osm, args):
-    surf = Image.new("L", (S, S), 4)   # unmapped plain land = farmland
-    draw = ImageDraw.Draw(surf)
-    by_class = {k: [] for k in AREA_ORDER}
-    roads, tracks, water_lines, quarries = [], [], [], []
-    for el in osm["elements"]:
-        t = el.get("tags", {})
-        hw = t.get("highway")
-        if hw:
-            c = way_coords(el)
-            if len(c) >= 2:
-                if hw in ROAD_WIDTH:
-                    roads.append((c, ROAD_WIDTH[hw], hw))
-                elif hw == "track":
-                    tracks.append(c)
-            continue
-        ww = t.get("waterway")
-        if ww in LINE_WATER_WIDTH and el["type"] == "way":
-            water_lines.append((way_coords(el), LINE_WATER_WIDTH[ww], ww))
-            continue
-        k = classify_area(t)
-        if k is None:
-            continue
-        outer, inner = polygons(el)
-        by_class[k].append((outer, inner))
-        if t.get("landuse") == "quarry":
-            quarries.extend(outer)
-    for k in AREA_ORDER:
-        for outer, inner in by_class[k]:
-            for r in outer:
-                draw.polygon(r, fill=k)
-            for r in inner:
-                draw.polygon(r, fill=0)
-    # tracks only where they cross open country (magredi, gravel, fields): at 1:10 the full
-    # track network would be far too dense.
-    s_np = np.array(surf)
-    kept_tracks = 0
-    road_lines = []
-    for c in tracks:
-        mid = c[len(c) // 2]
-        x, y = int(min(S - 1, max(0, mid[0]))), int(min(S - 1, max(0, mid[1])))
-        if s_np[y, x] in (2, 3) and kept_tracks < args.max_tracks:
-            draw.line(c, fill=9, width=3)
-            road_lines.append((c, 3.0, "track"))
-            kept_tracks += 1
-    for c, w, kind in water_lines:
-        # river centre lines become the live channel through the gravel bed
-        draw.line(c, fill=5, width=w)
-    drawn_roads = 0
-    for c, w, hw in sorted(roads, key=lambda r: r[1]):
-        if hw == "tertiary" and not args.tertiary:
-            continue
-        draw.line(c, fill=1, width=w, joint="curve")
-        road_lines.append((c, float(w), hw))
-        drawn_roads += 1
-    print(f"roads drawn {drawn_roads}, tracks {kept_tracks}, water lines {len(water_lines)}")
-    return np.array(surf), quarries, road_lines
-
-
-# --- height / water edits ------------------------------------------------------
 def downsample_mask(mask_s):
     """1 m raster mask -> fraction on the 2 m height grid."""
     m = mask_s.astype(np.float32)
     # sample at vertex positions (vertex i at metre i*SPACING)
     idx = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
     return ndimage.uniform_filter(m, 3)[np.ix_(idx, idx)]
-
-
-def _norm_smooth(v, mask, sigma):
-    """Gaussian smoothing that only averages values inside `mask`."""
-    num = ndimage.gaussian_filter(np.where(mask, v, 0.0), sigma)
-    den = ndimage.gaussian_filter(mask.astype(np.float32), sigma)
-    return np.where(den > 1e-4, num / np.maximum(den, 1e-4), v)
-
-
-def solve_water_level(h, wet):
-    """Water surface that only ever flows downhill: a priority flood from each
-    water body's outlets (map border and lowest point). Bumps in the surface
-    model (trees, gravel bars) can't make the river climb."""
-    big = np.float32(1e9)
-    low = ndimage.minimum_filter(np.where(wet, h, big), size=5)
-    low = np.where(low >= big, h, low)
-    hs = _norm_smooth(low, wet, 3.0)
-    lab, n = ndimage.label(wet, structure=np.ones((3, 3)))
-    level = np.full(h.shape, -1000.0, np.float32)
-    seen = np.zeros(h.shape, bool)
-    heap = []
-    border = np.zeros_like(wet)
-    border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
-    seeds = [tuple(x) for x in np.argwhere(wet & border)]
-    if n:
-        seeds += [tuple(int(v) for v in m) for m in ndimage.minimum_position(np.where(wet, hs, big), lab, range(1, n + 1))]
-    for r, c in seeds:
-        if not seen[r, c]:
-            seen[r, c] = True
-            level[r, c] = hs[r, c]
-            heapq.heappush(heap, (float(hs[r, c]), r, c))
-    while heap:
-        l, r, c = heapq.heappop(heap)
-        for dr in (-1, 0, 1):
-            for dc in (-1, 0, 1):
-                rr, cc = r + dr, c + dc
-                if 0 <= rr < N and 0 <= cc < N and wet[rr, cc] and not seen[rr, cc]:
-                    seen[rr, cc] = True
-                    nl = max(float(hs[rr, cc]), l)
-                    level[rr, cc] = nl
-                    heapq.heappush(heap, (nl, rr, cc))
-    return _norm_smooth(level, wet, 1.5)
-
-
-def build_roads(h, wet, level_ext, road_lines):
-    """Roads as built objects: a height profile smoothed along the road, a flat
-    cross-section, graded shoulders, and causeways where they cross water."""
-    src = ndimage.gaussian_filter(h, 2.0)
-    wet_d = ndimage.binary_dilation(wet, iterations=2)
-    cl_h = np.full(h.shape, np.nan, np.float32)
-    cl_w = np.zeros(h.shape, np.float32)
-    out = []
-    for coords, width, kind in road_lines:
-        pts = np.array(coords, dtype=np.float64)
-        if len(pts) < 2:
-            continue
-        seg = np.hypot(*np.diff(pts, axis=0).T)
-        total = seg.sum()
-        if total < 1.0:
-            continue
-        cum = np.concatenate([[0.0], np.cumsum(seg)])
-        sd = np.append(np.arange(0.0, total, 2.0), total)
-        x = np.interp(sd, cum, pts[:, 0])
-        y = np.interp(sd, cum, pts[:, 1])
-        gx, gy = x / SPACING, y / SPACING
-        prof = ndimage.map_coordinates(src, [gy, gx], order=1, mode="nearest")
-        ri = np.clip(np.round(gy).astype(int), 0, N - 1)
-        ci = np.clip(np.round(gx).astype(int), 0, N - 1)
-        over = wet_d[ri, ci]
-        if over.any():
-            idx = np.arange(len(sd))
-            if (~over).sum() >= 2:
-                prof = np.where(over, np.interp(idx, idx[~over], prof[~over]), prof)
-            lv = level_ext[ri, ci]
-            prof = np.where(over & (lv > -999), np.maximum(prof, lv + 0.9), prof)
-        prof = ndimage.gaussian_filter1d(prof, 5.0, mode="nearest")
-        if over.any():
-            lv = level_ext[ri, ci]
-            prof = np.where(over & (lv > -999), np.maximum(prof, lv + 0.7), prof)
-        out.append({"k": kind, "w": width, "x": x - S / 2, "y": prof, "z": y - S / 2})
-        upd = cl_w[ri, ci] < width
-        cl_h[ri[upd], ci[upd]] = prof[upd]
-        cl_w[ri[upd], ci[upd]] = width
-    mask = ~np.isnan(cl_h)
-    d, (ir, ic) = ndimage.distance_transform_edt(~mask, return_indices=True)
-    d = d * SPACING
-    rh = cl_h[ir, ic]
-    rw = cl_w[ir, ic]
-    half = rw * 0.5 + 1.0
-    shoulder = np.where(rw >= 5.0, 8.0, 4.0)
-    t = np.clip(1.0 - (d - half) / shoulder, 0.0, 1.0)
-    wgt = np.where(d <= half, 1.0, t * t * (3.0 - 2.0 * t))
-    return h * (1.0 - wgt) + (rh - 0.03) * wgt, out
-
-
-def edit_heights(h_real, surf, rng, road_lines):
-    h = (h_real - h_real.min()) / VSCALE
-    water = downsample_mask(np.isin(surf, (5, 6)))
-    gravel = downsample_mask(np.isin(surf, (2, 3)))
-
-    # the DEM is a surface model: buildings and tree canopy show up as bumps.
-    town = downsample_mask(surf == 8)
-    woods = downsample_mask(surf == 7)
-    flat = ndimage.gaussian_filter(h, 6.0)
-    h = h * (1 - town) + flat * town
-    h = h * (1 - woods * 0.8) + ndimage.gaussian_filter(h, 3.0) * woods * 0.8
-
-    # stony texture on gravel / magredi and gentle undulation elsewhere
-    n1 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 1.2)
-    n2 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 4.0)
-    h = h + n1 * 0.22 * gravel + n2 * 1.2 * (1 - water)
-
-    # --- rivers: downhill-only surface a little below the banks, carved beds ---
-    wet = water > 0.5
-    level = solve_water_level(h, wet) - 0.35
-    dist_in = ndimage.distance_transform_edt(wet) * SPACING          # metres from the shore
-    depth = np.clip(0.3 + dist_in * 0.12, 0.3, 1.15)
-    h = np.where(wet, level - depth, h)
-    dist_out, (br, bc) = ndimage.distance_transform_edt(~wet, return_indices=True)
-    dist_out = dist_out * SPACING
-    near_level = level[br, bc]
-    bank_min = near_level + 0.3 + dist_out * 0.12
-    h = np.where(~wet & (dist_out <= 10.0), np.maximum(h, bank_min), h)
-    # water surface: the river itself plus a thin band under the banks for the mesh edges
-    level_ext = np.where(wet, level, np.where(dist_out <= 4.0, near_level, -1000.0))
-
-    # --- roads: built on top, crossing water on causeways ---
-    h, roads = build_roads(h, wet, level_ext, road_lines)
-    return h.astype(np.float32), level_ext.astype(np.float32), dist_in, roads
-
-
-def deep_water(surf, dist_grid):
-    """Mark deep water (needs a snorkel) where far from the shore."""
-    idx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
-    d = dist_grid[np.ix_(idx, idx)]
-    out = surf.copy()
-    out[(surf == 5) & (d > 3.5)] = 6
-    return out
-
-
-# --- colour -------------------------------------------------------------------
-def make_color(surf, rng, parcels):
-    lut = np.array([SURFACES[i][1] for i in range(len(SURFACES))], dtype=np.float32)
-    col = lut[surf]
-    # field patchwork: 40 m parcels on the Roman grid with different crops
-    yy, xx = np.mgrid[0:S, 0:S]
-    parcel = (parcels * 2654435761 % 1000003) % len(FIELD_TINTS)
-    tints = np.array(FIELD_TINTS, dtype=np.float32)[parcel]
-    is_field = surf == 4
-    col[is_field] = tints[is_field]
-    # crop rows, direction alternating per parcel
-    vertical = (parcels * 40503 % 7) < 4
-    rows = np.where(vertical, xx % 4 == 0, yy % 4 == 0) & is_field
-    col[rows] *= 0.9
-    # low-frequency and pixel noise
-    lf = ndimage.gaussian_filter(rng.standard_normal((S // 8, S // 8)), 2.0)
-    lf = np.kron(lf, np.ones((8, 8)))[:S, :S] * 10.0
-    hf = rng.standard_normal((S, S)) * 1.5
-    col += (lf + hf)[..., None]
-    # gravel: scattered pale stones
-    stones = (rng.random((S, S)) < 0.06) & np.isin(surf, (2, 3))
-    col[stones] += 28
-    return np.clip(col, 0, 255).astype(np.uint8)
 
 
 # --- detail textures ------------------------------------------------------------------
@@ -460,18 +241,194 @@ def make_detail(rng):
     return (strip * 255).astype(np.uint8)
 
 
-# --- trees --------------------------------------------------------------------
-def place_trees(surf, h_real, rng):
-    """kind 0 = poplar (plantation grid), 1 = broadleaf, 2 = shrub."""
+# --- OSM -> land cover, water, ways --------------------------------------------------
+AREA_ORDER = [0, 4, 7, 3, 8, 2]
+ROAD_WIDTH = {"motorway": 10, "trunk": 9, "primary": 8, "secondary": 7, "tertiary": 6}
+WATERWAY = {"river": (11, 0.0), "canal": (4, 80.0), "stream": (2.5, 120.0)}   # width, minimum length (m)
+COLORS = {k: v[1] for k, v in SURFACES.items()}
+
+
+def _length(c):
+    return float(sum(math.hypot(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]) for i in range(len(c) - 1)))
+
+
+def clip_to_map(c, margin=6.0):
+    """Split a polyline into the pieces that lie inside the map (OSM returns whole
+    ways that cross the boundary)."""
+    out, cur = [], []
+    for p in c:
+        inside = margin <= p[0] <= S - margin and margin <= p[1] <= S - margin
+        if inside:
+            cur.append(p)
+        elif cur:
+            if len(cur) >= 2:
+                out.append(cur)
+            cur = []
+    if len(cur) >= 2:
+        out.append(cur)
+    return out
+
+
+def parse_osm(osm, args):
+    areas = {k: [] for k in AREA_ORDER}
+    water_polys, quarries, roads, tracks, waterways = [], [], [], [], []
+    for el in osm["elements"]:
+        t = el.get("tags", {})
+        hw = t.get("highway")
+        if hw:
+            c = way_coords(el)
+            if len(c) >= 2:
+                for piece in clip_to_map(c):
+                    if hw in ROAD_WIDTH and (hw != "tertiary" or args.tertiary):
+                        roads.append((piece, hw, float(ROAD_WIDTH[hw])))
+                    elif hw == "track":
+                        tracks.append(piece)
+            continue
+        ww = t.get("waterway")
+        if ww in WATERWAY and el["type"] == "way":
+            c = way_coords(el)
+            width, min_len = WATERWAY[ww]
+            if len(c) >= 2 and _length(c) >= min_len:
+                waterways.append((c, ww, width))
+            continue
+        k = classify_area(t)
+        if k is None:
+            continue
+        outer, inner = polygons(el)
+        if k == 5:
+            water_polys.append((outer, inner))
+            continue
+        areas[k].append((outer, inner))
+        if t.get("landuse") == "quarry":
+            quarries.extend(outer)
+    return areas, water_polys, quarries, roads, tracks, waterways
+
+
+def land_cover(areas, parcels):
+    img = Image.new("L", (S, S), 4)   # unmapped plain land = farmland
+    d = ImageDraw.Draw(img)
+    for k in AREA_ORDER:
+        for outer, inner in areas[k]:
+            for r in outer:
+                d.polygon(r, fill=k)
+            for r in inner:
+                d.polygon(r, fill=4)
+    lc = np.array(img)
+    poplar = ((parcels * 2246822519 % 1000003) % 100 < 7) & (lc == 4)
+    lc[poplar] = 7
+    return lc
+
+
+def water_mask(water_polys, waterways):
+    img = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(img)
+    for outer, inner in water_polys:
+        for r in outer:
+            d.polygon(r, fill=1)
+        for r in inner:
+            d.polygon(r, fill=0)
+    for c, kind, w in waterways:
+        d.line(c, fill=1, width=max(1, int(round(w))), joint="curve")
+    m = np.array(img) > 0
+    # to the height grid: keep thin streams continuous (max over each 2x2 block)
+    idx = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
+    return ndimage.maximum_filter(m, size=2)[np.ix_(idx, idx)]
+
+
+def to_grid(mask_s):
+    idx = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
+    return ndimage.uniform_filter(mask_s.astype(np.float32), 3)[np.ix_(idx, idx)] > 0.5
+
+
+def base_terrain(h_real, lc, wet, rng):
+    h = (h_real - h_real.min()) / VSCALE
+    # Distances shrink 10x but heights only 4x, so local slopes come out ~2.5x
+    # steeper than reality. Keep the broad shape of the land, soften local relief.
+    broad = ndimage.gaussian_filter(h, 25.0)
+    h = broad + (h - broad) * RELIEF
+    town = downsample_mask(lc == 8)
+    woods = downsample_mask(lc == 7)
+    # the DEM is a surface model: remove buildings and canopy, then light overall cleanup
+    h = h * (1 - town) + ndimage.gaussian_filter(h, 6.0) * town
+    h = h * (1 - woods * 0.85) + ndimage.gaussian_filter(h, 3.0) * woods * 0.85
+    h = ndimage.gaussian_filter(h, 1.0)
+    # gentle undulation in the open country (no high-frequency noise: that read as jagged)
+    und = ndimage.gaussian_filter(rng.standard_normal(h.shape), 6.0)
+    und = und / (und.std() + 1e-6) * 0.25
+    return h + und * (1 - town) * (~wet)
+
+
+# --- colour & surface from the final geometry -----------------------------------------
+def to_surface_res(grid):
+    yy = (np.arange(S) + 0.5) / SPACING
+    return ndimage.map_coordinates(grid, np.meshgrid(yy, yy, indexing="ij"), order=1, mode="nearest").astype(np.float32)
+
+
+def finish_maps(lc, h, level_ext, chains, parcels, rng):
+    """Surface ids and colour from the final heights, water and road ribbons."""
+    defined = level_ext > -999
+    _, (ir, ic) = ndimage.distance_transform_edt(~defined, return_indices=True)
+    level_fill = level_ext[ir, ic]
+    H1 = to_surface_res(h)
+    L1 = to_surface_res(level_fill)
+    band = to_surface_res(defined.astype(np.float32)) > 0.5
+    depth = np.where(band, L1 - H1, -1.0)
+    surf = lc.copy()
+    surf[depth > 0.03] = 5
+    surf[depth > 0.6] = 6
+    # colour: land cover first
+    lut = np.array([COLORS[i] for i in range(len(COLORS))], dtype=np.float32)
+    col = lut[np.where(surf >= 5, np.where(surf == 9, 9, 2), surf)]
+    yy, xx = np.mgrid[0:S, 0:S]
+    tint = np.array(FIELD_TINTS, dtype=np.float32)[(parcels * 2654435761 % 1000003) % len(FIELD_TINTS)]
+    field = surf == 4
+    col[field] = tint[field]
+    vertical = (parcels * 40503 % 7) < 4
+    col[np.where(vertical, xx % 4 == 0, yy % 4 == 0) & field] *= 0.9
+    # under water: wet riverbed stones, darker with depth (the water mesh adds the colour)
+    wet = depth > 0.03
+    bed = np.array([120, 116, 100], np.float32) * (1.0 - np.clip(depth, 0, 1.2)[..., None] * 0.35)
+    col[wet] = bed[wet]
+    # damp margin along the shore
+    shore = (depth > -0.12) & ~wet & band
+    col[shore] = col[shore] * 0.8 + np.array([110, 106, 90], np.float32) * 0.2
+    lf = ndimage.gaussian_filter(rng.standard_normal((S // 8, S // 8)), 2.0)
+    col += (np.kron(lf, np.ones((8, 8)))[:S, :S] * 10.0 + rng.standard_normal((S, S)) * 1.5)[..., None]
+    stones = (rng.random((S, S)) < 0.06) & np.isin(surf, (2, 3))
+    col[stones] += 28
+    # roads: dusty shoulder, then the carriageway (the ribbon mesh sits on top)
+    img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), "RGB")
+    sd_img = Image.fromarray(surf, "L")
+    dc, ds = ImageDraw.Draw(img), ImageDraw.Draw(sd_img)
+    for c in chains:
+        pts = c["pts"]
+        spans = np.zeros(len(pts), bool)
+        for a, b in c["bridges"]:
+            spans[a:b + 1] = True
+        for i0, i1 in net.runs(~spans):
+            seg = [tuple(p) for p in pts[i0:i1 + 1]]
+            if len(seg) < 2:
+                continue
+            w = int(round(c["width"]))
+            track = c["kind"] == "track"
+            dc.line(seg, fill=(150, 140, 118) if not track else (160, 150, 124), width=w + 3, joint="curve")
+            dc.line(seg, fill=(70, 72, 74) if not track else COLORS[9], width=w, joint="curve")
+            ds.line(seg, fill=9 if track else 1, width=w, joint="curve")
+    return np.array(sd_img), np.array(img), depth
+
+
+def place_trees(surf, h_real, road_d, rng):
+    """kind 0 = poplar (plantation grid), 1 = broadleaf, 2 = shrub. Never on roads or in water."""
     trees = []
-    # woods: jittered 7 m grid; plantations in the plain become strict poplar rows
     step = 7
     for y in range(3, S, step):
         for x in range(3, S, step):
+            gy, gx = min(N - 1, int(y / SPACING)), min(N - 1, int(x / SPACING))
+            if road_d[gy, gx] < 6.0:
+                continue
             s = surf[y, x]
             if s == 7:
-                hv = h_real[min(N - 1, int(y / SPACING)), min(N - 1, int(x / SPACING))]
-                if hv < 150.0:
+                if h_real[gy, gx] < 150.0:
                     trees.append((x - S / 2, y - S / 2, 0, rng.uniform(0.9, 1.15)))
                 elif rng.random() < 0.8:
                     trees.append((x - S / 2 + rng.uniform(-2.5, 2.5), y - S / 2 + rng.uniform(-2.5, 2.5), 1, rng.uniform(0.7, 1.3)))
@@ -482,7 +439,6 @@ def place_trees(surf, h_real, rng):
     return np.array(trees, dtype=np.float32)
 
 
-# --- points of interest -----------------------------------------------------------
 def find_pois(surf, h, quarries):
     def to_world(px, py):
         return float(px - S / 2), float(py - S / 2)
@@ -491,36 +447,26 @@ def find_pois(surf, h, quarries):
         return float(h[int(np.clip((wz + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((wx + GAME_SIZE / 2) / SPACING, 0, N - 1))])
 
     pois = {}
-    # Hamlet: Spilimbergo's position, snapped to the nearest asphalt
     sx, sy = lonlat_to_px(12.902, 46.111)
     road = np.argwhere(surf == 1)
-    d = (road[:, 1] - sx) ** 2 + (road[:, 0] - sy) ** 2
-    ry, rx = road[np.argmin(d)]
+    ry, rx = road[np.argmin((road[:, 1] - sx) ** 2 + (road[:, 0] - sy) ** 2)]
     hx, hz = to_world(rx, ry)
     pois["hamlet"] = {"x": hx, "z": hz, "y": height_at(hx, hz), "name": "Spilimbergo"}
-    # Monolith: on the magredi near Vivaro, on the magredi pixel nearest that point
     mx, my = lonlat_to_px(12.775, 46.075)
     mag = np.argwhere(surf == 3)
-    d = (mag[:, 1] - mx) ** 2 + (mag[:, 0] - my) ** 2
-    py, px = mag[np.argmin(d)]
+    py, px = mag[np.argmin((mag[:, 1] - mx) ** 2 + (mag[:, 0] - my) ** 2)]
     wx, wz = to_world(px, py)
     pois["monolith"] = {"x": wx, "z": wz, "y": height_at(wx, wz)}
-    # Floating rock: above the largest quarry pit (missing earth)
     if quarries:
         def area(r):
-            a = 0.0
-            for i in range(len(r)):
-                x1, y1 = r[i]; x2, y2 = r[(i + 1) % len(r)]
-                a += x1 * y2 - x2 * y1
-            return abs(a) / 2
+            return abs(sum(r[i][0] * r[(i + 1) % len(r)][1] - r[(i + 1) % len(r)][0] * r[i][1] for i in range(len(r)))) / 2
         q = max(quarries, key=area)
-        cx = sum(p[0] for p in q) / len(q)
-        cy = sum(p[1] for p in q) / len(q)
-        wx, wz = to_world(cx, cy)
+        wx, wz = to_world(sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))
         pois["floating_rock"] = {"x": wx, "z": wz, "y": height_at(wx, wz), "pit_area_m2": area(q)}
     return pois
 
 
+# --- main --------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dem", required=True)
@@ -528,39 +474,84 @@ def main():
     ap.add_argument("--out", default="data/slice")
     ap.add_argument("--preview", default=None, help="optional path for a preview PNG")
     ap.add_argument("--max-tracks", type=int, default=260)
-    ap.add_argument("--tertiary", action="store_true", help="also draw tertiary roads")
+    ap.add_argument("--tertiary", action="store_true", help="also include tertiary roads")
     args = ap.parse_args()
     rng = np.random.default_rng(1977)
     os.makedirs(args.out, exist_ok=True)
 
-    print("DEM...")
+    print("DEM + OSM...")
     h_real = load_dem(args.dem)
-    print(f"  real height {h_real.min():.0f}..{h_real.max():.0f} m")
-    print("OSM...")
-    osm = json.load(open(args.osm))
-    surf, quarries, road_lines = rasterize(osm, args)
+    areas, water_polys, quarries, road_ways, track_ways, waterways = parse_osm(json.load(open(args.osm)), args)
     parcels = make_parcels(rng)
-    # a few plain parcels become poplar plantations (the gridded artificial woods)
-    poplar = ((parcels * 2246822519 % 1000003) % 100 < 7) & (surf == 4)
-    surf[poplar] = 7
-    print("heights & water...")
-    h, water, dist, roads = edit_heights(h_real, surf, rng, road_lines)
-    surf = deep_water(surf, dist)
-    print("colour...")
-    col = make_color(surf, rng, parcels)
-    print("trees...")
-    trees = place_trees(surf, h_real, rng)
+    lc = land_cover(areas, parcels)
+    wet = water_mask(water_polys, waterways)
+    shingle = to_grid(lc == 2)
+    print(f"  roads {len(road_ways)} ways, tracks {len(track_ways)}, waterways {len(waterways)}")
+
+    print("terrain + rivers...")
+    h = base_terrain(h_real, lc, wet, rng)
+    h, level_ext, dist_in = net.carve_rivers(h, wet, SPACING, N)
+
+    print("road network...")
+    chains, junctions = net.build_chains(road_ways)
+    # tracks: only those running through the open gravel / magredi
+    kept = []
+    for c in track_ways:
+        mx, my = c[len(c) // 2]
+        if lc[int(np.clip(my, 0, S - 1)), int(np.clip(mx, 0, S - 1))] in (2, 3):
+            kept.append((c, "track", 3.0))
+        if len(kept) >= args.max_tracks:
+            break
+    track_chains, _ = net.build_chains(kept)
+    sd_r, gx_r, gy_r = net.signed_distance(wet | shingle, SPACING)
+    sd_t, gx_t, gy_t = net.signed_distance(wet, SPACING)
+    all_chains = []
+    stats = {"bridges": 0, "fords": 0, "pushed_chains": 0}
+    for group, (sd, gx, gy, clearance) in ((chains, (sd_r, gx_r, gy_r, 2.5)), (track_chains, (sd_t, gx_t, gy_t, 1.0))):
+        for c in group:
+            pts = net.resample(c["pts"], 2.0)
+            if len(pts) < 2:
+                continue
+            c["pts"] = net.smooth_line(pts, 1.5)
+            before = c["pts"].copy()
+            crossings = net.resolve_conflicts(c, sd, gx, gy, SPACING, clearance)
+            if len(before) != len(c["pts"]) or np.abs(before - c["pts"]).max() > 0.5:
+                stats["pushed_chains"] += 1
+            net.road_profile(c, crossings, h, level_ext, wet, shingle, SPACING)
+            stats["bridges"] += len(c["bridges"])
+            stats["fords"] += len(c["fords"])
+            all_chains.append(c)
+    node_h = net.reconcile_junctions([c for c in all_chains if c["kind"] != "track"], junctions)
+    print(f"  {len(all_chains)} chains, {len(junctions)} junctions, {stats}")
+
+    h, road_d, _, _ = net.apply_corridors(h, all_chains, wet, SPACING, N)
+
+    print("surfaces, colour, trees...")
+    surf, col, depth = finish_maps(lc, h, level_ext, all_chains, parcels, rng)
+    trees = place_trees(surf, h_real, road_d, rng)
     pois = find_pois(surf, h, quarries)
 
-    h.tofile(os.path.join(args.out, "height.bin"))
-    water.tofile(os.path.join(args.out, "water.bin"))
+    h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))
+    level_ext.astype(np.float32).tofile(os.path.join(args.out, "water.bin"))
     surf.astype(np.uint8).tofile(os.path.join(args.out, "surface.bin"))
     Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
     Image.fromarray(make_detail(rng), "L").convert("RGB").save(os.path.join(args.out, "detail.png"), optimize=True)
     trees.tofile(os.path.join(args.out, "trees.bin"))
-    road_json = [{"k": r["k"], "w": r["w"], "p": [round(float(v), 2) for xyz in zip(r["x"], r["y"], r["z"]) for v in xyz]} for r in roads]
+    road_json = []
+    for c in all_chains:
+        flat = []
+        for (x, z), y in zip(c["pts"], c["y"]):
+            flat += [round(float(x - S / 2), 2), round(float(y), 2), round(float(z - S / 2), 2)]
+        road_json.append({"k": c["kind"], "w": c["width"], "p": flat, "br": c["bridges"], "fd": c["fords"]})
     json.dump(road_json, open(os.path.join(args.out, "roads.json"), "w"), separators=(",", ":"))
-    print(f"roads exported: {len(road_json)}")
+    widths = {}
+    for c in all_chains:
+        for end in (c["keys"][0], c["keys"][-1]):
+            if end in junctions:
+                widths[end] = max(widths.get(end, 0.0), c["width"])
+    junc_json = [{"x": round(float(p[0] - S / 2), 2), "z": round(float(p[1] - S / 2), 2), "y": round(node_h.get(k, 0.0), 2),
+                  "r": round(widths.get(k, 6.0) * 0.5 + 1.5, 2)} for k, p in junctions.items() if k in node_h]
+    json.dump(junc_json, open(os.path.join(args.out, "junctions.json"), "w"), separators=(",", ":"))
     counts = {SURFACES[k][0]: int((surf == k).sum()) for k in SURFACES}
     meta = {
         "game_size": GAME_SIZE, "grid": N, "spacing": SPACING, "surface_size": S,
@@ -568,26 +559,34 @@ def main():
         "bbox": {"lat_n": LAT_N, "lat_s": LAT_S, "lon_w": LON_W, "lon_e": LON_E},
         "height_range": [float(h.min()), float(h.max())],
         "surfaces": {str(k): v[0] for k, v in SURFACES.items()},
-        "surface_pixels": counts,
-        "trees": int(len(trees)),
+        "surface_pixels": counts, "trees": int(len(trees)), "roads": len(road_json),
+        "junctions": len(junc_json), "bridges": stats["bridges"], "fords": stats["fords"],
         "pois": pois,
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
     }
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=2)
-    print(json.dumps({k: meta[k] for k in ("height_range", "trees", "pois", "surface_pixels")}, indent=1))
+    print(json.dumps({k: meta[k] for k in ("height_range", "trees", "roads", "junctions", "bridges", "fords")}))
 
     if args.preview:
         shade = ndimage.sobel(h, 1) * 0.6 - ndimage.sobel(h, 0) * 0.6
         idx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
-        sh = shade[np.ix_(idx, idx)]
-        pv = np.clip(col.astype(np.float32) + sh[..., None] * 6, 0, 255).astype(np.uint8)
+        pv = np.clip(col.astype(np.float32) + shade[np.ix_(idx, idx)][..., None] * 6, 0, 255).astype(np.uint8)
+        pv[depth > 0.03] = (pv[depth > 0.03] * 0.4 + np.array([40, 90, 160]) * 0.6).astype(np.uint8)
         img = Image.fromarray(pv, "RGB")
         d = ImageDraw.Draw(img)
+        for c in all_chains:
+            pts = [tuple(p) for p in c["pts"]]
+            d.line(pts, fill=(230, 230, 230) if c["kind"] != "track" else (200, 180, 120), width=3)
+            for a, b in c["bridges"]:
+                d.line(pts[a:b + 1], fill=(255, 40, 40), width=7)
+            for a, b in c["fords"]:
+                d.line(pts[a:b + 1], fill=(40, 200, 255), width=7)
+        for k, p in junctions.items():
+            d.ellipse([p[0] - 5, p[1] - 5, p[0] + 5, p[1] + 5], outline=(255, 220, 0), width=2)
         for name, p in pois.items():
             x, y = p["x"] + S / 2, p["z"] + S / 2
-            d.ellipse([x - 14, y - 14, x + 14, y + 14], outline=(255, 0, 0), width=4)
-            d.text((x + 18, y - 8), name, fill=(255, 0, 0))
-        img.resize((1024, 1024)).save(args.preview)
+            d.ellipse([x - 14, y - 14, x + 14, y + 14], outline=(255, 0, 255), width=4)
+        img.save(args.preview)
 
 
 if __name__ == "__main__":

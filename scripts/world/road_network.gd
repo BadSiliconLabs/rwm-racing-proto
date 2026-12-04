@@ -1,91 +1,286 @@
-## Builds the road surfaces from data/slice/roads.json: flat ribbons following
-## each road's smoothed height profile, sitting just above the graded terrain.
-## Asphalt roads get edge lines and a dashed centre line; tracks are gravel.
-## Roads are merged into a few region meshes to keep draw calls low on phones.
+## Builds the road network from data/slice/roads.json and junctions.json:
+##  * ribbons following each road's height profile, flat across, just above the
+##    graded terrain; markings fade out at junctions and fords;
+##  * junction patches (plain asphalt discs) so crossing roads don't garble;
+##  * bridges over the big rivers: deck, slab sides, railings, piers, collision.
+## Meshes are merged per region and material to keep draw calls low on phones.
 class_name RoadNetwork
 extends Node3D
 
 const REGION := 512.0
-const LIFT := {"motorway": 0.09, "trunk": 0.085, "primary": 0.08, "secondary": 0.07, "tertiary": 0.06, "track": 0.05}
+const LIFT_ROAD := 0.07
+const LIFT_TRACK := 0.05
+const LIFT_JUNCTION := 0.1
 const MARKED := ["motorway", "trunk", "primary", "secondary"]
+const PIER_SPACING := 14.0
 
 var world: SliceWorld
+var junctions: Array = []
+var _junction_grid := {}     # Vector2i(cell 32 m) -> [junction]
+var _mats := {}
+var _tools := {}             # "rx,rz|mat" -> SurfaceTool
 
 
 func build(w: SliceWorld) -> void:
 	world = w
-	var f := FileAccess.open(SliceWorld.DIR + "roads.json", FileAccess.READ)
-	if f == null:
+	var roads = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "roads.json"))
+	var js = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "junctions.json"))
+	if typeof(roads) != TYPE_ARRAY:
 		push_warning("RoadNetwork: no roads.json")
 		return
-	var roads: Array = JSON.parse_string(f.get_as_text())
-	var mats := {
-		"marked": _material(_asphalt_texture(true)),
-		"plain": _material(_asphalt_texture(false)),
-		"track": _material(_track_texture()),
-	}
-	var tools := {}   # "region|mat" -> SurfaceTool
+	junctions = js if typeof(js) == TYPE_ARRAY else []
+	for j in junctions:
+		var cell := Vector2i(int(floor(j.x / 32.0)), int(floor(j.z / 32.0)))
+		if not _junction_grid.has(cell):
+			_junction_grid[cell] = []
+		_junction_grid[cell].append(j)
+	_make_materials()
 	for r in roads:
-		var p: Array = r.p
-		if p.size() < 6:
-			continue
-		var kind: String = r.k
-		var mat_key := "track" if kind == "track" else ("marked" if kind in MARKED else "plain")
-		var mid := p.size() / 6 * 3
-		var region := Vector2i(int(floor((float(p[mid]) + world.half) / REGION)), int(floor((float(p[mid + 2]) + world.half) / REGION)))
-		var key := "%d,%d|%s" % [region.x, region.y, mat_key]
-		if not tools.has(key):
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			tools[key] = st
-		_ribbon(tools[key], p, float(r.w), LIFT.get(kind, 0.06))
-	for key in tools:
-		var st: SurfaceTool = tools[key]
+		_add_road(r)
+	for j in junctions:
+		_add_junction(j)
+	for key in _tools:
 		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = mats[key.split("|")[1]]
+		mi.mesh = (_tools[key] as SurfaceTool).commit()
+		mi.material_override = _mats[key.split("|")[1]]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 
 
-func _ribbon(st: SurfaceTool, p: Array, width: float, lift: float) -> void:
+# --- helpers -------------------------------------------------------------------------
+func _tool(at: Vector3, mat: String) -> SurfaceTool:
+	var key := "%d,%d|%s" % [int(floor((at.x + world.half) / REGION)), int(floor((at.z + world.half) / REGION)), mat]
+	if not _tools.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_tools[key] = st
+	return _tools[key]
+
+
+func _near_junction(p: Vector3, extra: float) -> bool:
+	var c := Vector2i(int(floor(p.x / 32.0)), int(floor(p.z / 32.0)))
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for j in _junction_grid.get(c + Vector2i(dx, dz), []):
+				if Vector2(p.x - j.x, p.z - j.z).length() < float(j.r) + extra:
+					return true
+	return false
+
+
+# --- ribbons ---------------------------------------------------------------------------
+func _add_road(r: Dictionary) -> void:
+	var p: Array = r.p
 	var n := p.size() / 3
+	if n < 2:
+		return
+	var kind: String = r.k
+	var track := kind == "track"
+	var width: float = r.w
+	var lift := LIFT_TRACK if track else LIFT_ROAD
 	var pts: Array[Vector3] = []
 	for i in n:
-		pts.append(Vector3(p[i * 3], p[i * 3 + 1] + lift, p[i * 3 + 2]))
+		pts.append(Vector3(p[i * 3], float(p[i * 3 + 1]) + lift, p[i * 3 + 2]))
+	var no_marks := PackedByteArray()
+	no_marks.resize(n)
+	for f in r.get("fd", []):
+		for i in range(int(f[0]), int(f[1]) + 1):
+			no_marks[clampi(i, 0, n - 1)] = 1
+	var marked := kind in MARKED
+	var mat := "track" if track else ("marked" if marked else "plain")
+	var st := _tool(pts[n / 2], mat)
+	# left/right edge points with averaged tangents
+	var left: Array[Vector3] = []
+	var right: Array[Vector3] = []
+	var mark := PackedFloat32Array()
+	var v := PackedFloat32Array()
 	var dist := 0.0
-	var prev_l := Vector3.ZERO
-	var prev_r := Vector3.ZERO
-	var prev_v := 0.0
 	for i in n:
 		var a := pts[maxi(i - 1, 0)]
 		var b := pts[mini(i + 1, n - 1)]
 		var t := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
 		var side := Vector3(-t.z, 0, t.x) * width * 0.5
-		var l := pts[i] - side
-		var rr := pts[i] + side
+		left.append(pts[i] - side)
+		right.append(pts[i] + side)
 		if i > 0:
 			dist += pts[i].distance_to(pts[i - 1])
-			var v := dist / 6.0          # texture repeats every 6 m (3 m dash, 3 m gap)
-			for q in [[prev_l, 0.0, prev_v], [prev_r, 1.0, prev_v], [rr, 1.0, v], [prev_l, 0.0, prev_v], [rr, 1.0, v], [l, 0.0, v]]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(Vector2(q[1], q[2]))
-				st.add_vertex(q[0])
-			prev_v = v
-		prev_l = l
-		prev_r = rr
+		v.append(dist / 6.0)          # markings repeat every 6 m (3 m dash, 3 m gap)
+		var m := 1.0
+		if no_marks[i] == 1 or _near_junction(pts[i], 3.0):
+			m = 0.0
+		mark.append(m)
+	for i in range(1, n):
+		var quad := [[left[i - 1], 0.0, v[i - 1], mark[i - 1]], [right[i - 1], 1.0, v[i - 1], mark[i - 1]], [right[i], 1.0, v[i], mark[i]],
+				[left[i - 1], 0.0, v[i - 1], mark[i - 1]], [right[i], 1.0, v[i], mark[i]], [left[i], 0.0, v[i], mark[i]]]
+		for q in quad:
+			st.set_color(Color(q[3], 0, 0))
+			st.set_normal(Vector3.UP)
+			st.set_uv(Vector2(q[1], q[2]))
+			st.add_vertex(q[0])
+	for b in r.get("br", []):
+		_add_bridge(left, right, pts, int(b[0]), int(b[1]), width)
 
 
-func _material(tex: Texture2D) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = tex
-	m.roughness = 0.92
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+func _add_junction(j: Dictionary) -> void:
+	var c := Vector3(j.x, float(j.y) + LIFT_JUNCTION, j.z)
+	var radius: float = j.r
+	var st := _tool(c, "patch")
+	var segs := 18
+	for i in segs:
+		var a0 := TAU * i / segs
+		var a1 := TAU * (i + 1) / segs
+		var p0 := c + Vector3(cos(a0), 0, sin(a0)) * radius
+		var p1 := c + Vector3(cos(a1), 0, sin(a1)) * radius
+		# drop the rim a touch so the patch edge tucks onto the ribbons
+		p0.y -= 0.03
+		p1.y -= 0.03
+		for q in [c, p0, p1]:
+			st.set_color(Color(0, 0, 0))
+			st.set_normal(Vector3.UP)
+			st.set_uv(Vector2(q.x, q.z) / 4.0)
+			st.add_vertex(q)
+
+
+# --- bridges -----------------------------------------------------------------------------
+func _add_bridge(left: Array[Vector3], right: Array[Vector3], centre: Array[Vector3], a: int, b: int, width: float) -> void:
+	a = clampi(a, 0, centre.size() - 1)
+	b = clampi(b, 0, centre.size() - 1)
+	if b - a < 2:
+		return
+	var root := Node3D.new()
+	root.name = "Bridge"
+	add_child(root)
+	var concrete := _mats["concrete"] as Material
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var thick := 0.9
+	var down := Vector3(0, -thick, 0)
+	var deck_faces := PackedVector3Array()
+	for i in range(a + 1, b + 1):
+		var l0 := left[i - 1]
+		var l1 := left[i]
+		var r0 := right[i - 1]
+		var r1 := right[i]
+		# slab sides and underside
+		_quad(st, l0, l1, l1 + down, l0 + down)
+		_quad(st, r1, r0, r0 + down, r1 + down)
+		_quad(st, l0 + down, l1 + down, r1 + down, r0 + down)
+		# deck top for collision
+		deck_faces.append_array([l0, r0, r1, l0, r1, l1])
+	# railings: posts every 2 m and a top rail on both sides
+	for side in [left, right]:
+		for i in range(a, b + 1):
+			var p: Vector3 = side[i]
+			_box(st, p + Vector3(0, 0.5, 0), Vector3(0.12, 1.0, 0.12), Basis())
+		for i in range(a + 1, b + 1):
+			var p0: Vector3 = side[i - 1]
+			var p1: Vector3 = side[i]
+			var mid := (p0 + p1) * 0.5 + Vector3(0, 1.0, 0)
+			var dir := (p1 - p0)
+			var basis := Basis.looking_at(dir.normalized(), Vector3.UP) if dir.length() > 0.01 else Basis()
+			_box(st, mid, Vector3(0.1, 0.1, dir.length() + 0.05), basis)
+	# piers down to the riverbed
+	var dist := 0.0
+	var next_pier := PIER_SPACING * 0.6
+	for i in range(a + 1, b):
+		dist += centre[i].distance_to(centre[i - 1])
+		if dist >= next_pier:
+			next_pier += PIER_SPACING
+			var top := centre[i].y - thick
+			var ground := world.height_at(centre[i].x, centre[i].z) - 1.0
+			if top - ground > 0.5:
+				var dir := (centre[i + 1] - centre[i - 1])
+				dir.y = 0
+				var basis := Basis.looking_at(dir.normalized(), Vector3.UP)
+				_box(st, Vector3(centre[i].x, (top + ground) * 0.5, centre[i].z), Vector3(width * 0.7, top - ground, 1.4), basis)
+	var mi := MeshInstance3D.new()
+	st.generate_normals()
+	mi.mesh = st.commit()
+	mi.material_override = concrete
+	root.add_child(mi)
+	# collision: deck surface plus railings (cars ride on it like ground)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.set_meta("surface_id", Surfaces.ASPHALT)
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(deck_faces)
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	for side in [left, right]:
+		for i in range(a + 1, b + 1):
+			var p0: Vector3 = side[i - 1]
+			var p1: Vector3 = side[i]
+			var dir := p1 - p0
+			if dir.length() < 0.05:
+				continue
+			var rail := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(0.2, 1.1, dir.length())
+			rail.shape = bs
+			rail.transform = Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP), (p0 + p1) * 0.5 + Vector3(0, 0.55, 0))
+			body.add_child(rail)
+	root.add_child(body)
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for p in [a, b, c, a, c, d]:
+		st.add_vertex(p)
+
+
+func _box(st: SurfaceTool, centre: Vector3, size: Vector3, basis: Basis) -> void:
+	var bm := BoxMesh.new()
+	bm.size = size
+	st.append_from(bm, 0, Transform3D(basis, centre))
+
+
+# --- materials -----------------------------------------------------------------------------
+func _make_materials() -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+uniform sampler2D base_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mark_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_marks = true;
+varying float mark;
+void vertex() {
+	mark = COLOR.r;
+}
+void fragment() {
+	vec3 c = texture(base_tex, UV).rgb;
+	if (has_marks) {
+		vec4 m = texture(mark_tex, UV);
+		c = mix(c, m.rgb, m.a * mark);
+	}
+	ALBEDO = c;
+	// roads are flat: always light them as facing up, whatever the triangle winding
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	ROUGHNESS = 0.92;
+}
+"""
+	var asphalt := _asphalt_texture(true)
+	_mats["marked"] = _shader_mat(sh, asphalt, _marking_texture(), true)
+	_mats["plain"] = _shader_mat(sh, asphalt, null, false)
+	_mats["patch"] = _shader_mat(sh, _asphalt_texture(false), null, false)
+	_mats["track"] = _shader_mat(sh, _track_texture(), null, false)
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color(0.68, 0.67, 0.63)
+	concrete.roughness = 0.95
+	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["concrete"] = concrete
+
+
+func _shader_mat(sh: Shader, base: Texture2D, marks: Texture2D, has_marks: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("base_tex", base)
+	m.set_shader_parameter("mark_tex", marks)
+	m.set_shader_parameter("has_marks", has_marks)
 	return m
 
 
-func _asphalt_texture(marked: bool) -> ImageTexture:
+func _asphalt_texture(worn_edges: bool) -> ImageTexture:
 	var w := 64
 	var h := 128
 	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
@@ -93,17 +288,27 @@ func _asphalt_texture(marked: bool) -> ImageTexture:
 	rng.seed = 5
 	for y in h:
 		for x in w:
-			var g := 0.24 + rng.randf_range(-0.035, 0.035)
+			var g := 0.25 + rng.randf_range(-0.035, 0.035)
 			var c := Color(g, g, g * 1.04)
-			if marked:
-				var edge := x == 2 or x == 3 or x == w - 3 or x == w - 4
-				var centre := (x == w / 2 - 1 or x == w / 2) and y < h / 2
-				if edge or centre:
-					c = Color(0.86, 0.86, 0.82) * (0.92 + rng.randf() * 0.08)
-			# darker worn edges
-			if x < 2 or x >= w - 2:
-				c = c.darkened(0.25)
+			if worn_edges and (x < 2 or x >= w - 2):
+				c = c.darkened(0.2)
 			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _marking_texture() -> ImageTexture:
+	var w := 64
+	var h := 128
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var paint := Color(0.88, 0.88, 0.84, 1.0)
+	for y in h:
+		for x in [3, 4, w - 5, w - 4]:
+			img.set_pixel(x, y, paint)
+		if y < h / 2:
+			for x in [w / 2 - 1, w / 2]:
+				img.set_pixel(x, y, paint)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 

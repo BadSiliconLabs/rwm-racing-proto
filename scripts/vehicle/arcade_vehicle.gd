@@ -45,6 +45,7 @@ class Wheel:
 	var contact_point := Vector3.ZERO
 	var contact_normal := Vector3.UP
 	var load := 0.0             # suspension force (N)
+	var surface_override := -1  # set when the wheel is on an object that knows its surface (bridges)
 
 var wheels: Array[Wheel] = []
 
@@ -191,6 +192,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		w.contact_point = hit.position
 		w.contact_normal = hit.normal
 		w.load = f
+		var col: Object = hit.get("collider")
+		w.surface_override = int(col.get_meta("surface_id", -1)) if col != null else -1
 		normal_sum += hit.normal
 		grounded_count += 1
 
@@ -207,7 +210,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	for w in wheels:
 		if not w.grounded:
 			continue
-		var sid := world.surface_at(w.contact_point.x, w.contact_point.z)
+		var sid := w.surface_override if w.surface_override >= 0 else world.surface_at(w.contact_point.x, w.contact_point.z)
 		counts[sid] = counts.get(sid, 0) + 1
 		var sp := Surfaces.get_params(sid)
 		var g: float = sp.grip

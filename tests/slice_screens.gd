@@ -39,10 +39,58 @@ func _setup_list() -> void:
 		["07_night_lights", sp.origin, sp.origin - sp.basis.z * 50.0, 22.5, ["accelerate"], 2.0, "lightbar"],
 		["08_pixel_off", mono + Vector3(70, 0, 60), mono, 17.6, ["accelerate"], 2.0, "nopixel"],
 		["10_country_road", _road_point("secondary", false, 0), _road_point("secondary", false, 12), 15.5, [], 1.5, "cam_far"],
-		["11_river_causeway", _road_point("", true, -30), _road_point("", true, 0), 13.0, [], 1.5, "cam_far"],
-		["12_river_bank", deep + (gravel - deep).normalized() * 25.0, deep, 16.5, [], 1.5, "cam_far"],
+		["11_bridge", _feature("br", -45, 0), _feature("br", 0, 0), 13.0, [], 1.5, "cam_far"],
+		["12_bridge_side", _feature("br", 0, 1) + _side("br", 45.0), _feature("br", 0, 1), 16.0, [], 1.5, "cam_far"],
+		["13_ford", _feature("fd", -14, 0), _feature("fd", 0, 0), 11.0, [], 1.5, "cam_far"],
+		["14_junction", _junction(-22.0), _junction(0.0), 12.0, [], 1.5, "cam_far"],
+		["15_canal_quarry", rock + Vector3(-90, 0, 40), rock + Vector3(-10, 0, -20), 15.0, [], 1.5, "cam_far"],
 		["09_garage", lm.workshop_zone.global_position, lm.workshop_zone.global_position + Vector3(1, 0, 0), 11.0, [], 1.0, "garage"],
 	]
+
+
+var _roads_cache: Array = []
+
+
+func _roads() -> Array:
+	if _roads_cache.is_empty():
+		_roads_cache = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "roads.json"))
+	return _roads_cache
+
+
+## Point `offset` samples before/after the middle of the longest bridge ("br") or a ford ("fd").
+## `which` picks the n-th candidate (longest first).
+func _feature(key: String, offset: int, which: int) -> Vector3:
+	var cands := []
+	for r in _roads():
+		for f in r.get(key, []):
+			cands.append([int(f[1]) - int(f[0]), r, f])
+	cands.sort_custom(func(x, y): return x[0] > y[0])
+	if cands.is_empty():
+		return game.landmarks.spawn.origin
+	var c: Array = cands[mini(which, cands.size() - 1)]
+	var p: Array = c[1].p
+	var mid := (int(c[2][0]) + int(c[2][1])) / 2 + offset
+	mid = clampi(mid, 0, p.size() / 3 - 1)
+	return Vector3(p[mid * 3], 0, p[mid * 3 + 2])
+
+
+## Sideways offset from a bridge, to look at it from the riverbed.
+func _side(key: String, dist: float) -> Vector3:
+	var a := _feature(key, -3, 1)
+	var b := _feature(key, 3, 1)
+	var t := (b - a).normalized()
+	return Vector3(-t.z, 0, t.x) * dist
+
+
+## A view toward the busiest junction near the hamlet.
+func _junction(back: float) -> Vector3:
+	var js: Array = JSON.parse_string(FileAccess.get_file_as_string(SliceWorld.DIR + "junctions.json"))
+	var sp: Vector3 = game.landmarks.spawn.origin
+	var best: Dictionary = js[0]
+	for j in js:
+		if Vector2(j.x - sp.x, j.z - sp.z).length() < Vector2(best.x - sp.x, best.z - sp.z).length():
+			best = j
+	return Vector3(best.x, 0, best.z) + Vector3(back * 0.7, 0, back * 0.7)
 
 
 ## A point on a road (optionally where it crosses water), offset along it by `ahead` samples.
