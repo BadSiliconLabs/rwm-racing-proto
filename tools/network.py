@@ -352,42 +352,316 @@ def reconcile_junctions(chains, junctions):
 
 
 # =============================================================================
+# simplification at map scale
+# =============================================================================
+def chain_length(c):
+    return float(np.hypot(*np.diff(c["pts"], axis=0).T).sum()) if len(c["pts"]) > 1 else 0.0
+
+
+def cluster_junctions(chains, junctions, radius=10.0):
+    """Merge junction nodes closer than `radius` (roundabouts, staggered
+    crossroads and link roads collapse at 1:10) into one junction at their
+    centroid. Chains are snapped to it; short pieces inside a cluster go."""
+    # greedy clustering around a centre with a fixed reach: unlike single-linkage
+    # it can never chain a whole town into one junction
+    keys = list(junctions.keys())
+    centres, members = [], []
+    for k in keys:
+        p = np.asarray(junctions[k], dtype=np.float64)
+        best, best_d = -1, radius
+        for i, c in enumerate(centres):
+            d = math.hypot(p[0] - c[0], p[1] - c[1])
+            if d < best_d:
+                best, best_d = i, d
+        if best < 0:
+            centres.append(p.copy())
+            members.append([k])
+        else:
+            members[best].append(k)
+            centres[best] = np.mean([junctions[m] for m in members[best]], axis=0)
+    groups = {members[i][0]: members[i] for i in range(len(members))}
+    centroid = {members[i][0]: centres[i] for i in range(len(members))}
+
+    def find(k):
+        return first_of[k]
+    first_of = {k: m[0] for m in members for k in m}
+    node_of = {k: find(k) for k in keys}
+    out = []
+    for c in chains:
+        a, b = c["keys"][0], c["keys"][-1]
+        ga, gb = node_of.get(a), node_of.get(b)
+        if ga is not None and ga == gb and chain_length(c) < 2.5 * radius:
+            continue                       # piece of a roundabout / link inside the junction
+        pts_c = c["pts"].copy()
+        if ga is not None:
+            pts_c[0] = centroid[ga]
+        if gb is not None:
+            pts_c[-1] = centroid[gb]
+        c = dict(c, pts=pts_c, start=ga, end=gb)
+        if chain_length(c) >= 3.0:
+            out.append(c)
+    # a cluster is a junction only if 3+ road ends still meet there
+    count = {}
+    for c in out:
+        for g in (c["start"], c["end"]):
+            if g is not None:
+                count[g] = count.get(g, 0) + 1
+    clusters = {g: centroid[g] for g, n in count.items() if n >= 3}
+    for c in out:
+        if c["start"] not in clusters:
+            c["start"] = None
+        if c["end"] not in clusters:
+            c["end"] = None
+    return out, clusters
+
+
+def drop_parallel_duplicates(chains, cell=4.0):
+    """Dual carriageways and parallel service roads become overlapping copies at
+    1:10: keep the longest and drop chains that run on top of a kept one."""
+    kept, grid = [], {}
+    for c in sorted(chains, key=chain_length, reverse=True):
+        pts = resample(c["pts"], 2.0)
+        close = 0
+        for p in pts:
+            gx, gy = int(p[0] // cell), int(p[1] // cell)
+            hit = False
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for q, w in grid.get((gx + dx, gy + dy), ()):
+                        if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 < (0.6 * max(w, c["width"])) ** 2:
+                            hit = True
+                            break
+                    if hit:
+                        break
+                if hit:
+                    break
+            close += hit
+        if close > 0.6 * len(pts) and chain_length(c) < 400.0:
+            continue
+        kept.append(c)
+        for p in pts:
+            grid.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append((p, c["width"]))
+    return kept
+
+
+def relax_sharp_turns(pts, min_radius, passes=6):
+    """Smooth points whose turning radius is tighter than the road can draw."""
+    pts = pts.copy()
+    for _ in range(passes):
+        if len(pts) < 3:
+            return pts
+        a, b, c = pts[:-2], pts[1:-1], pts[2:]
+        ab = np.hypot(*(b - a).T)
+        bc = np.hypot(*(c - b).T)
+        ac = np.hypot(*(c - a).T)
+        area2 = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+        radius = ab * bc * ac / np.maximum(2 * area2, 1e-9)
+        bad = np.nonzero(radius < min_radius)[0] + 1
+        if len(bad) == 0:
+            break
+        pts[bad] = 0.25 * pts[bad - 1] + 0.5 * pts[bad] + 0.25 * pts[bad + 1]
+    return pts
+
+
+def _incident(chains, g):
+    return [(c, "start") for c in chains if c.get("start") == g] + [(c, "end") for c in chains if c.get("end") == g]
+
+
+def _oriented(c, at_end_is_g):
+    """Return (pts, keys-free) copy of chain so that its LAST point is at the junction when at_end_is_g."""
+    if at_end_is_g:
+        return c["pts"], c["start"], c["end"]
+    return c["pts"][::-1].copy(), c["end"], c["start"]
+
+
+def finalize_junctions(chains, clusters):
+    """Decide junctions after all simplification:
+       * junctions joined by a stub shorter than their combined size merge;
+       * exactly two roads meeting = a bend: join them into one road;
+       * one road = dead end;  three or more = a real junction (gets a patch)."""
+    clusters = {g: np.asarray(c, dtype=np.float64) for g, c in clusters.items()}
+
+    def rad(g):
+        return max([c["width"] * 0.5 + 2.0 for c, _ in _incident(chains, g)] + [4.0])
+    changed = True
+    while changed:
+        changed = False
+        for c in list(chains):
+            a, b = c.get("start"), c.get("end")
+            if a is None or b is None or a == b:
+                continue
+            if chain_length(c) < rad(a) + rad(b) + 2.0:
+                clusters[a] = (clusters[a] + clusters[b]) * 0.5
+                del clusters[b]
+                chains.remove(c)
+                for o in chains:
+                    if o.get("start") == b:
+                        o["start"] = a
+                    if o.get("end") == b:
+                        o["end"] = a
+                for o in chains:
+                    if o.get("start") == a:
+                        o["pts"][0] = clusters[a]
+                    if o.get("end") == a:
+                        o["pts"][-1] = clusters[a]
+                changed = True
+                break
+    # loops created by merging (both ends at the same junction and short) go
+    chains[:] = [c for c in chains if not (c.get("start") is not None and c.get("start") == c.get("end") and chain_length(c) < 60.0)]
+    real = {}
+    for g in list(clusters):
+        inc = _incident(chains, g)
+        if len(inc) >= 3:
+            real[g] = clusters[g]
+        elif len(inc) == 2 and inc[0][0] is not inc[1][0]:
+            (c1, e1), (c2, e2) = inc
+            p1, s1, _ = _oriented(c1, e1 == "end")          # ends at g
+            p2, _, t2 = _oriented(c2, e2 == "start")         # starts at g
+            if e2 == "end":
+                p2, t2 = c2["pts"][::-1].copy(), c2["start"]
+            joined = dict(c1, pts=np.concatenate([p1, p2[1:]]), start=s1, end=t2, width=max(c1["width"], c2["width"]),
+                          kind=c1["kind"] if c1["width"] >= c2["width"] else c2["kind"])
+            chains.remove(c1)
+            chains.remove(c2)
+            chains.append(joined)
+        else:
+            for c, e in inc:
+                c[e] = None
+    for c in chains:
+        if c.get("start") not in real:
+            c["start"] = None
+        if c.get("end") not in real:
+            c["end"] = None
+    return chains, real
+
+
+def trim_at_junctions(chains, clusters):
+    """Stop each road at the edge of its junction (the patch covers the middle).
+    Returns per-junction radius."""
+    radius = {}
+    for c in chains:
+        for g in (c["start"], c["end"]):
+            if g is not None:
+                radius[g] = max(radius.get(g, 4.0), c["width"] * 0.5 + 2.0)
+    for c in chains:
+        pts = c["pts"]
+        keep = np.ones(len(pts), bool)
+        for g, end in ((c["start"], 0), (c["end"], -1)):
+            if g is None:
+                continue
+            d = np.hypot(pts[:, 0] - clusters[g][0], pts[:, 1] - clusters[g][1])
+            r = radius[g] - 0.6
+            if end == 0:
+                i = 0
+                while i < len(pts) - 2 and d[i] < r:
+                    keep[i] = False
+                    i += 1
+            else:
+                i = len(pts) - 1
+                while i > 1 and d[i] < r:
+                    keep[i] = False
+                    i -= 1
+        c["pts"] = pts[keep]
+    return radius
+
+
+def junction_polygon(g, centre, chains, radius):
+    """Convex outline around the junction centre and the ends of the roads
+    entering it, so the patch meets each carriageway edge cleanly."""
+    from scipy.spatial import ConvexHull
+    pts = [centre + radius * 0.62 * np.array([math.cos(a), math.sin(a)]) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
+    for c in chains:
+        p = c["pts"]
+        if len(p) < 2:
+            continue
+        for gg, i0, i1 in ((c["start"], 0, 1), (c["end"], -1, -2)):
+            if gg != g:
+                continue
+            t = p[i0] - p[i1]
+            t = t / (np.hypot(*t) + 1e-9)
+            side = np.array([-t[1], t[0]]) * c["width"] * 0.5
+            pts += [p[i0] + side, p[i0] - side]
+    pts = np.array(pts)
+    hull = ConvexHull(pts)
+    return pts[hull.vertices]
+
+
+def trim_tracks_at_roads(tracks, road_chains, spacing, n):
+    """Tracks stop at the road edge instead of running across the asphalt."""
+    from PIL import Image, ImageDraw
+    img = Image.new("L", (n, n), 0)
+    d = ImageDraw.Draw(img)
+    for c in road_chains:
+        if len(c["pts"]) >= 2:
+            d.line([tuple(p / spacing) for p in c["pts"]], fill=1, width=max(1, int(round((c["width"] + 2.5) / spacing))))
+    road = np.array(img) > 0
+    out = []
+    for c in tracks:
+        pts = resample(c["pts"], 2.0)
+        on = sample(road.astype(np.float32), pts[:, 0], pts[:, 1], spacing, order=0) > 0.5
+        for i0, i1 in runs(~on):
+            piece = pts[i0:i1 + 1]
+            if len(piece) >= 2 and np.hypot(*np.diff(piece, axis=0).T).sum() > 6.0:
+                out.append(dict(c, pts=piece, start=None, end=None))
+    return out
+
+
+# =============================================================================
 # terrain corridors
 # =============================================================================
-def apply_corridors(h, chains, wet, spacing, n):
-    """Flat cross-section under each road with graded shoulders. Bridge spans
-    leave the ground alone; outside crossings, river cells are protected."""
-    cl_h = np.full(h.shape, np.nan, np.float32)
-    cl_w = np.zeros(h.shape, np.float32)
-    cl_flag = np.zeros(h.shape, np.uint8)     # 0 normal, 1 crossing (ford), 2 bridge span
+def apply_corridors(h, chains, wet, spacing, n, junction_shapes=()):
+    """Cut the ground under every road (and junction patch) to just below the
+    LOWEST road surface covering it, with graded shoulders outside. Bridge spans
+    leave the ground alone; rivers beside roads are protected."""
+    foot_h = np.full(h.shape, np.inf, np.float32)
+    ford = np.zeros(h.shape, bool)
     for c in chains:
         pts, y = c["pts"], c["y"]
+        if len(pts) < 2:
+            continue
         flag = np.zeros(len(pts), np.uint8)
         for a, b in c["fords"]:
             flag[a:b + 1] = 1
         for a, b in c["bridges"]:
             flag[a:b + 1] = 2
-        # dense centre line (every ~1 m) so the raster has no gaps
         dense = resample(pts, 1.0)
         s_src = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
         s_dst = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(dense, axis=0).T))])
         yd = np.interp(s_dst, s_src, y)
         fd = flag[np.clip(np.searchsorted(s_src, s_dst), 0, len(flag) - 1)]
-        ri = np.clip(np.round(dense[:, 1] / spacing).astype(int), 0, n - 1)
-        ci = np.clip(np.round(dense[:, 0] / spacing).astype(int), 0, n - 1)
-        upd = cl_w[ri, ci] <= c["width"]
-        cl_h[ri[upd], ci[upd]] = yd[upd]
-        cl_w[ri[upd], ci[upd]] = c["width"]
-        cl_flag[ri[upd], ci[upd]] = fd[upd]
-    mask = ~np.isnan(cl_h)
-    d, (ir, ic) = ndimage.distance_transform_edt(~mask, return_indices=True)
-    d = d * spacing
-    rh, rw, rf = cl_h[ir, ic], cl_w[ir, ic], cl_flag[ir, ic]
-    half = rw * 0.5 + 1.0
-    shoulder = np.where(rw >= 5.0, 8.0, 4.0)
-    t = np.clip(1.0 - (d - half) / shoulder, 0.0, 1.0)
-    wgt = np.where(d <= half, 1.0, t * t * (3.0 - 2.0 * t))
-    wgt = np.where(rf == 2, 0.0, wgt)                      # bridges: ground untouched
-    wgt = np.where(wet & (rf == 0), 0.0, wgt)              # don't fill rivers beside roads
-    out = h * (1.0 - wgt) + (rh - 0.03) * wgt
-    return out, d, rw, rf
+        sel = fd != 2
+        if sel.sum() < 2:
+            continue
+        dense, yd, fd = dense[sel], yd[sel], fd[sel]
+        # every cell within reach of ANY point of the road takes the lowest road
+        # surface over it (switchbacks and overlaps can never bury a road)
+        reach = c["width"] * 0.5 + 1.2
+        rc = int(math.ceil(reach / spacing))
+        offs = [(dy, dx) for dy in range(-rc, rc + 1) for dx in range(-rc, rc + 1) if math.hypot(dx, dy) * spacing <= reach + spacing * 0.5]
+        gr = np.round(dense[:, 1] / spacing).astype(int)
+        gc = np.round(dense[:, 0] / spacing).astype(int)
+        for dy, dx in offs:
+            rr = np.clip(gr + dy, 0, n - 1)
+            cc = np.clip(gc + dx, 0, n - 1)
+            np.minimum.at(foot_h, (rr, cc), yd.astype(np.float32))
+            if (fd == 1).any():
+                ford[rr[fd == 1], cc[fd == 1]] = True
+    if junction_shapes:
+        from PIL import Image, ImageDraw
+        for poly, height in junction_shapes:
+            img = Image.new("L", (n, n), 0)
+            ImageDraw.Draw(img).polygon([tuple(p / spacing) for p in poly], fill=1)
+            m = ndimage.binary_dilation(np.array(img) > 0, iterations=1)
+            foot_h = np.where(m, np.minimum(foot_h, height), foot_h)
+    footprint = np.isfinite(foot_h)
+    d_out, (ir, ic) = ndimage.distance_transform_edt(~footprint, return_indices=True)
+    d_out = d_out * spacing
+    edge_h = foot_h[ir, ic]
+    t = np.clip(1.0 - d_out / 6.0, 0.0, 1.0)
+    wgt = np.where(footprint, 1.0, t * t * (3.0 - 2.0 * t))
+    wgt = np.where(wet & ~footprint, 0.0, wgt)
+    target = np.where(footprint, foot_h, edge_h) - 0.06
+    out = h * (1.0 - wgt) + np.where(np.isfinite(target), target, h) * wgt
+    # under the road itself the ground is never above the road (only lowered)
+    out = np.where(footprint, np.minimum(out, foot_h - 0.06), out)
+    return out, d_out

@@ -14,7 +14,7 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 | | |
 |---|---|
 | ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/12_bridge_side.png) |
-| ![](screenshots/slice/13_ford.png) | ![](screenshots/slice/14_junction.png) |
+| ![](screenshots/slice/13_ford.png) | ![](screenshots/slice/14_junctions_from_above.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
 **The world: 2 × 2 km built from real data**
@@ -27,12 +27,17 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
     never sits above its lowest bank. Beds deepen toward the middle (up to about 1.15 m), and the
     water colour shows depth.
   - **Roads are merged into continuous chains** between real junctions and smoothed into clean
-    curves. Roads that would run inside a riverbed are pushed out onto the bank; this happens
+    curves. Junction complexes that collapse at 1:10 are simplified: nearby junction nodes merge,
+    roundabout and link pieces and duplicate dual carriageways go, two roads meeting become one
+    road, and only meetings of 3 or more roads become junctions. Roads stop at the junction edge,
+    where a polygon patch fits the incoming carriageways. Roads that would run inside a riverbed are pushed out onto the bank; this happens
     because roads keep their real width while the map shrinks 10x.
   - **River crossings are classified.** Shallow streams, and tracks through the braided bed, get
     **fords** where the road dips just under the water. The big rivers and deep channels get
     **bridges**, with a deck, railings, piers, approach ramps and collision; the river flows
     underneath.
+  - **The ground is cut to the lowest road surface** within reach of every road point, so it can
+    never come through a road; the bake checks this on every road sample.
   - **Each road has a height profile** smoothed along its length, a flat cross-section and
     graded shoulders. Roads meeting at a junction share its height, and junctions get an asphalt
     patch so the markings stop cleanly.

@@ -129,8 +129,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] The monolith sits at the edge of the magredi, so the nearby ground is mostly fields.
 - [ ] Part damage is paused because it didn't feel good. It needs a redesign before switching it
       back on (`damage_enabled` in the tuning). Engine flooding in deep water is still active.
-- [ ] Junction patches are simple discs. Proper junction meshes (kerb radii, give-way lines)
-      come later.
+- [ ] Junction patches are convex polygons. Kerb radii and give-way lines come later.
+- [ ] Hairpins compressed at 1:10 can leave the upper leg's edge slightly raised over the lower one;
+      they need retaining walls.
 - [ ] Bridges are a single generic low-poly design. Where a road follows a gorge, the crossing
       becomes a long curved viaduct.
 - [ ] Hills mapped as bare rock are drawn in the gravel colour; they need a rock material.

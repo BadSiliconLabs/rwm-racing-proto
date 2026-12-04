@@ -28,33 +28,33 @@
     "9": "track"
   },
   "surface_pixels": {
-    "grass": 55247,
-    "asphalt": 117901,
-    "gravel": 270844,
-    "magredi": 253555,
-    "field": 2537948,
-    "water": 106788,
-    "deep_water": 119641,
-    "woods": 559124,
-    "town": 133796,
-    "track": 39460
+    "grass": 55312,
+    "asphalt": 115480,
+    "gravel": 271308,
+    "magredi": 254008,
+    "field": 2540828,
+    "water": 105636,
+    "deep_water": 119337,
+    "woods": 560014,
+    "town": 134492,
+    "track": 37889
   },
-  "trees": 9782,
-  "roads": 732,
-  "junctions": 208,
+  "trees": 9391,
+  "roads": 363,
+  "junctions": 17,
   "bridges": 11,
-  "fords": 45,
+  "fords": 40,
   "pois": {
     "hamlet": {
-      "x": 237.0,
+      "x": 236.0,
       "z": 4.0,
-      "y": 17.854394912719727,
+      "y": 17.72539520263672,
       "name": "Spilimbergo"
     },
     "monolith": {
       "x": -826.0,
       "z": 483.0,
-      "y": 19.215819369764866
+      "y": 19.293918480786004
     },
     "floating_rock": {
       "x": -30.373585696467103,

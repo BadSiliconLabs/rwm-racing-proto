@@ -122,17 +122,21 @@ func _add_road(r: Dictionary) -> void:
 
 func _add_junction(j: Dictionary) -> void:
 	var c := Vector3(j.x, float(j.y) + LIFT_JUNCTION, j.z)
-	var radius: float = j.r
 	var st := _tool(c, "patch")
-	var segs := 18
-	for i in segs:
-		var a0 := TAU * i / segs
-		var a1 := TAU * (i + 1) / segs
-		var p0 := c + Vector3(cos(a0), 0, sin(a0)) * radius
-		var p1 := c + Vector3(cos(a1), 0, sin(a1)) * radius
-		# drop the rim a touch so the patch edge tucks onto the ribbons
-		p0.y -= 0.03
-		p1.y -= 0.03
+	var ring: Array[Vector3] = []
+	var poly: Array = j.get("poly", [])
+	if poly.size() >= 6:
+		# convex outline around the junction and the ends of the roads entering it
+		for i in range(0, poly.size(), 2):
+			ring.append(Vector3(poly[i], c.y - 0.03, poly[i + 1]))
+	else:
+		var radius: float = j.r
+		for i in 18:
+			var a0 := TAU * i / 18
+			ring.append(c + Vector3(cos(a0) * radius, -0.03, sin(a0) * radius))
+	for i in ring.size():
+		var p0 := ring[i]
+		var p1 := ring[(i + 1) % ring.size()]
 		for q in [c, p0, p1]:
 			st.set_color(Color(0, 0, 0))
 			st.set_normal(Vector3.UP)

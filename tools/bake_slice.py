@@ -494,6 +494,10 @@ def main():
 
     print("road network...")
     chains, junctions = net.build_chains(road_ways)
+    for c in chains:
+        c["pts"] = net.smooth_line(net.resample(c["pts"], 2.0), 1.5)
+    chains, clusters = net.cluster_junctions(chains, junctions)
+    chains = net.drop_parallel_duplicates(chains)
     # tracks: only those running through the open gravel / magredi
     kept = []
     for c in track_ways:
@@ -503,28 +507,82 @@ def main():
         if len(kept) >= args.max_tracks:
             break
     track_chains, _ = net.build_chains(kept)
+    for c in track_chains:
+        c["pts"] = net.smooth_line(net.resample(c["pts"], 2.0), 1.5)
+        c["start"] = c["end"] = None
     sd_r, gx_r, gy_r = net.signed_distance(wet | shingle, SPACING)
     sd_t, gx_t, gy_t = net.signed_distance(wet, SPACING)
-    all_chains = []
-    stats = {"bridges": 0, "fords": 0, "pushed_chains": 0}
+    stats = {"bridges": 0, "fords": 0, "pushed": 0}
     for group, (sd, gx, gy, clearance) in ((chains, (sd_r, gx_r, gy_r, 2.5)), (track_chains, (sd_t, gx_t, gy_t, 1.0))):
         for c in group:
-            pts = net.resample(c["pts"], 2.0)
-            if len(pts) < 2:
-                continue
-            c["pts"] = net.smooth_line(pts, 1.5)
-            before = c["pts"].copy()
-            crossings = net.resolve_conflicts(c, sd, gx, gy, SPACING, clearance)
+            before = net.resample(c["pts"], 2.0)
+            c["_crossings"] = net.resolve_conflicts(c, sd, gx, gy, SPACING, clearance)
+            c["pts"] = net.relax_sharp_turns(c["pts"], c["width"] * 0.9)
             if len(before) != len(c["pts"]) or np.abs(before - c["pts"]).max() > 0.5:
-                stats["pushed_chains"] += 1
-            net.road_profile(c, crossings, h, level_ext, wet, shingle, SPACING)
+                stats["pushed"] += 1
+    chains, clusters = net.finalize_junctions(chains, clusters)
+    for c in chains:
+        c["pts"] = net.resample(c["pts"], 2.0)
+    radius = net.trim_at_junctions(chains, clusters)
+    track_chains = net.trim_tracks_at_roads(track_chains, chains, SPACING, N)
+    all_chains = []
+    for group, (sd, gx, gy) in ((chains, (sd_r, gx_r, gy_r)), (track_chains, (sd_t, gx_t, gy_t))):
+        for c in group:
+            if len(c["pts"]) < 2:
+                continue
+            # crossings again on the final (trimmed) line
+            d = net.sample(sd, c["pts"][:, 0], c["pts"][:, 1], SPACING)
+            cross = [(a, b) for a, b in net.runs(d < c["width"] * 0.5 + 0.5) if net._is_crossing(c["pts"], d, gx, gy, SPACING, a, b)]
+            net.road_profile(c, cross, h, level_ext, wet, shingle, SPACING)
             stats["bridges"] += len(c["bridges"])
             stats["fords"] += len(c["fords"])
             all_chains.append(c)
-    node_h = net.reconcile_junctions([c for c in all_chains if c["kind"] != "track"], junctions)
-    print(f"  {len(all_chains)} chains, {len(junctions)} junctions, {stats}")
+    # junction heights: mean of the road ends meeting there, then blend each end
+    node_h = {}
+    for c in all_chains:
+        for g, idx in ((c.get("start"), 0), (c.get("end"), -1)):
+            if g is not None:
+                node_h.setdefault(g, []).append(c["y"][idx])
+    node_h = {g: float(np.mean(v)) for g, v in node_h.items()}
+    for c in all_chains:
+        y = c["y"]
+        for g, idx in ((c.get("start"), 0), (c.get("end"), len(y) - 1)):
+            if g is None or g not in node_h:
+                continue
+            delta = node_h[g] - y[idx]
+            for j in range(min(8, len(y))):
+                k = idx + j if idx == 0 else idx - j
+                w = 1.0 - j / 8.0
+                y[k] += delta * w * w * (3 - 2 * w)
+    junction_shapes, junc_json = [], []
+    for g, centre in clusters.items():
+        if g not in node_h:
+            continue
+        poly = net.junction_polygon(g, np.asarray(centre), all_chains, radius[g])
+        junction_shapes.append((poly, node_h[g]))
+        junc_json.append({"x": round(float(centre[0] - S / 2), 2), "z": round(float(centre[1] - S / 2), 2),
+                          "y": round(node_h[g], 2), "r": round(radius[g], 2),
+                          "poly": [round(float(v), 2) for p in poly for v in (p[0] - S / 2, p[1] - S / 2)]})
+    print(f"  {len(all_chains)} chains, {len(junc_json)} junctions, {stats}")
 
-    h, road_d, _, _ = net.apply_corridors(h, all_chains, wet, SPACING, N)
+    h, road_d = net.apply_corridors(h, all_chains, wet, SPACING, N, junction_shapes)
+
+    # check: the ground must never poke through a road (centre and both edges)
+    bad, total = 0, 0
+    for c in all_chains:
+        p, y = c["pts"], c["y"]
+        span = np.zeros(len(p), bool)
+        for a, b in c["bridges"]:
+            span[a:b + 1] = True
+        t = np.gradient(p, axis=0)
+        t /= np.hypot(t[:, 0], t[:, 1])[:, None] + 1e-9
+        side = np.stack([-t[:, 1], t[:, 0]], axis=1) * c["width"] * 0.5
+        for q in (p, p + side * 0.95, p - side * 0.95):
+            g = net.sample(h, q[:, 0], q[:, 1], SPACING)
+            over = (g > y + 0.02) & ~span
+            bad += int(over.sum())
+            total += int((~span).sum())
+    print(f"  ground above road surface: {bad} of {total} samples")
 
     print("surfaces, colour, trees...")
     surf, col, depth = finish_maps(lc, h, level_ext, all_chains, parcels, rng)
@@ -544,13 +602,6 @@ def main():
             flat += [round(float(x - S / 2), 2), round(float(y), 2), round(float(z - S / 2), 2)]
         road_json.append({"k": c["kind"], "w": c["width"], "p": flat, "br": c["bridges"], "fd": c["fords"]})
     json.dump(road_json, open(os.path.join(args.out, "roads.json"), "w"), separators=(",", ":"))
-    widths = {}
-    for c in all_chains:
-        for end in (c["keys"][0], c["keys"][-1]):
-            if end in junctions:
-                widths[end] = max(widths.get(end, 0.0), c["width"])
-    junc_json = [{"x": round(float(p[0] - S / 2), 2), "z": round(float(p[1] - S / 2), 2), "y": round(node_h.get(k, 0.0), 2),
-                  "r": round(widths.get(k, 6.0) * 0.5 + 1.5, 2)} for k, p in junctions.items() if k in node_h]
     json.dump(junc_json, open(os.path.join(args.out, "junctions.json"), "w"), separators=(",", ":"))
     counts = {SURFACES[k][0]: int((surf == k).sum()) for k in SURFACES}
     meta = {
@@ -581,8 +632,9 @@ def main():
                 d.line(pts[a:b + 1], fill=(255, 40, 40), width=7)
             for a, b in c["fords"]:
                 d.line(pts[a:b + 1], fill=(40, 200, 255), width=7)
-        for k, p in junctions.items():
-            d.ellipse([p[0] - 5, p[1] - 5, p[0] + 5, p[1] + 5], outline=(255, 220, 0), width=2)
+        for j in junc_json:
+            pl = [(j["poly"][i] + S / 2, j["poly"][i + 1] + S / 2) for i in range(0, len(j["poly"]), 2)]
+            d.polygon(pl, outline=(255, 220, 0))
         for name, p in pois.items():
             x, y = p["x"] + S / 2, p["z"] + S / 2
             d.ellipse([x - 14, y - 14, x + 14, y + 14], outline=(255, 0, 255), width=4)
