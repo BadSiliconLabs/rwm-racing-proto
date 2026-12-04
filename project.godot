@@ -3,9 +3,9 @@ config_version=5
 
 [application]
 
-config/name="RWM Racing Prototype"
+config/name="Orsetto"
 config/description="Arcade third-person vehicle controller prototype (desktop + Android)."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/slice.tscn"
 config/features=PackedStringArray("4.5", "Mobile")
 config/icon="res://icon.svg"
 

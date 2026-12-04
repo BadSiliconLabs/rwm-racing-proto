@@ -8,6 +8,8 @@ signal input_sampled(tick_input: VehicleInput)
 
 @export var vehicle: ArcadeVehicle
 @export var touch_controls: TouchControls
+var time_weather: TimeWeather
+var _was_night := false
 
 var current := VehicleInput.new()
 
@@ -22,6 +24,7 @@ func _physics_process(_dt: float) -> void:
 	i.drift = Input.is_action_pressed("drift")
 	i.boost = Input.is_action_pressed("boost")
 	i.reset = Input.is_action_just_pressed("reset_car")
+	i.lights = Input.is_action_just_pressed("lights")
 
 	if touch_controls != null and touch_controls.visible:
 		i.throttle = maxf(i.throttle, touch_controls.throttle)
@@ -31,9 +34,18 @@ func _physics_process(_dt: float) -> void:
 		i.drift = i.drift or touch_controls.drift
 		i.boost = i.boost or touch_controls.boost
 		i.reset = i.reset or touch_controls.consume_reset()
+		i.lights = i.lights or touch_controls.consume("lights")
 
 	# Gamepad sticks: apply a response curve for finer centre control.
 	i.steer = signf(i.steer) * pow(absf(i.steer), 1.35)
 
+	# headlights come on by themselves at dusk and go off at dawn,
+	# unless the player switched them manually since
+	if time_weather:
+		var night := time_weather.is_night() or time_weather.fog_amount > 0.6
+		if night != _was_night:
+			_was_night = night
+			if vehicle.lights_on != night:
+				i.lights = true
 	vehicle.input.copy_from(i)
 	input_sampled.emit(i)

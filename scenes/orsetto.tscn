@@ -1,0 +1,40 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/arcade_vehicle.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/vehicle/orsetto_visuals.gd" id="2"]
+[ext_resource type="Resource" path="res://resources/orsetto_tuning.tres" id="3"]
+
+[sub_resource type="BoxShape3D" id="body_lower"]
+size = Vector3(1.5, 0.62, 3.38)
+
+[sub_resource type="BoxShape3D" id="body_cabin"]
+size = Vector3(1.38, 0.52, 1.9)
+
+[node name="Orsetto" type="RigidBody3D"]
+collision_layer = 2
+collision_mask = 3
+script = ExtResource("1")
+tuning = ExtResource("3")
+
+[node name="BodyLower" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0)
+shape = SubResource("body_lower")
+
+[node name="BodyCabin" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0.15)
+shape = SubResource("body_cabin")
+
+[node name="WheelFL" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.64, 0, -1.08)
+
+[node name="WheelFR" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.64, 0, -1.08)
+
+[node name="WheelRL" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.64, 0, 1.08)
+
+[node name="WheelRR" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.64, 0, 1.08)
+
+[node name="Visuals" type="Node3D" parent="."]
+script = ExtResource("2")

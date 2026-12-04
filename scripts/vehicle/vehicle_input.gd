@@ -10,6 +10,7 @@ var steer: float = 0.0      ## -1 (left) .. 1 (right)
 var drift: bool = false     ## handbrake / drift button held
 var boost: bool = false     ## boost button held
 var reset: bool = false     ## respawn request (edge-triggered by provider)
+var lights: bool = false    ## toggle headlights (edge-triggered by provider)
 
 
 func copy_from(o: VehicleInput) -> void:
@@ -19,6 +20,7 @@ func copy_from(o: VehicleInput) -> void:
 	drift = o.drift
 	boost = o.boost
 	reset = o.reset
+	lights = o.lights
 
 
 func clear() -> void:
@@ -28,6 +30,7 @@ func clear() -> void:
 	drift = false
 	boost = false
 	reset = false
+	lights = false
 
 
 ## Compact 4-byte encoding for network transport (quantized analog axes).
@@ -37,7 +40,7 @@ func to_bytes() -> PackedByteArray:
 	b[0] = int(round(clampf(throttle, 0.0, 1.0) * 255.0))
 	b[1] = int(round(clampf(brake, 0.0, 1.0) * 255.0))
 	b[2] = int(round((clampf(steer, -1.0, 1.0) * 0.5 + 0.5) * 255.0))
-	b[3] = int(drift) | (int(boost) << 1) | (int(reset) << 2)
+	b[3] = int(drift) | (int(boost) << 1) | (int(reset) << 2) | (int(lights) << 3)
 	return b
 
 
@@ -51,4 +54,5 @@ static func from_bytes(b: PackedByteArray) -> VehicleInput:
 	i.drift = (b[3] & 1) != 0
 	i.boost = (b[3] & 2) != 0
 	i.reset = (b[3] & 4) != 0
+	i.lights = (b[3] & 8) != 0
 	return i

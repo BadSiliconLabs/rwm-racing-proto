@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="VehicleTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/vehicle_tuning.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+mass = 840.0
+center_of_mass_offset = Vector3(0, -0.22, 0.05)
+extra_gravity = 6.0
+air_extra_gravity = 3.0
+suspension_rest_length = 0.32
+wheel_radius = 0.29
+suspension_frequency = 1.75
+suspension_damping = 0.36
+max_suspension_force_mult = 4.0
+max_drivable_slope_deg = 50.0
+max_speed = 33.0
+acceleration = 8.5
+accel_curve_exp = 1.25
+reverse_max_speed = 8.0
+reverse_acceleration = 5.0
+brake_deceleration = 15.0
+coast_deceleration = 1.2
+air_drag = 0.0012
+downforce = 0.004
+max_yaw_rate = 2.2
+high_speed_yaw_rate = 1.05
+steer_full_speed = 6.0
+yaw_response = 7.0
+steer_smoothing = 7.0
+steer_return_smoothing = 11.0
+lateral_grip = 7.0
+drift_lateral_grip = 1.4
+drift_min_speed = 9.0
+drift_turn_base = 0.7
+drift_turn_steer = 0.5
+drift_slip_angle = 0.38
+drift_slip_steer = 0.16
+drift_speed_keep = 0.96
+drift_boost_levels = PackedFloat32Array()
+drift_boost_times = PackedFloat32Array()
+drift_boost_meter_gain = 0.0
+boost_enabled = false
+boost_regen = 0.0
+wind_exposure = 1.3
+fuel_capacity = 20.0

@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Bake the Milestone 1 slice (Tagliamento + magredi) from real open data.
+
+Inputs (downloaded separately, see tools/README.md):
+  - Copernicus GLO-30 DEM tile N46 E012 (GeoTIFF)
+  - OpenStreetMap extract for the bbox as Overpass JSON
+
+Outputs (in data/slice/):
+  height.bin   float32 [N*N]   terrain height in game metres (grid spacing = SPACING)
+  water.bin    float32 [N*N]   water surface height, or -1000 where dry
+  surface.bin  uint8  [S*S]    surface class per game metre (see SURFACES)
+  color.png    RGB    [S*S]    terrain colour texture (1 px = 1 game metre)
+  trees.bin    float32 [T*4]   x, z, kind, scale
+  meta.json    sizes, scales, points of interest, attribution
+
+Scale: distances 1:10, heights 1:VSCALE. Game X = east, game Z = south, origin = map centre.
+"""
+import argparse, json, math, os, sys
+import numpy as np
+import tifffile
+from PIL import Image, ImageDraw
+from scipy import ndimage
+
+# --- slice definition --------------------------------------------------------
+LAT_N, LAT_S = 46.20, 46.02
+LON_W, LON_E = 12.74, 13.00
+GAME_SIZE = 2048            # metres (game) per side
+N = 1025                    # height grid vertices per side -> 2 m spacing
+SPACING = GAME_SIZE / (N - 1)
+S = 2048                    # surface/colour raster per side -> 1 m per px
+VSCALE = 4.0                # vertical compression
+
+SURFACES = {                # id: (name, rgb)
+    0: ("grass", (104, 134, 74)),
+    1: ("asphalt", (62, 64, 66)),
+    2: ("gravel", (196, 188, 168)),     # riverbed shingle
+    3: ("magredi", (170, 160, 112)),    # dry stony grassland
+    4: ("field", (140, 120, 80)),
+    5: ("water", (70, 110, 120)),
+    6: ("deep_water", (40, 80, 100)),
+    7: ("woods", (66, 92, 52)),
+    8: ("town", (150, 145, 135)),
+    9: ("track", (170, 158, 128)),       # dirt/gravel tracks
+}
+FIELD_TINTS = [(138, 132, 78), (120, 134, 70), (132, 116, 82), (148, 140, 92), (108, 126, 66), (126, 128, 74)]
+
+
+def make_parcels(rng):
+    """Irregular field parcels on a loose N-S grid: bands of random height, each band
+    split into strips of random width. Returns an int id per surface pixel."""
+    ids = np.zeros((S, S), dtype=np.int64)
+    y, band = 0, 0
+    xs = np.arange(S)
+    while y < S:
+        hgt = int(rng.integers(28, 90))
+        w = int(rng.integers(18, 60))
+        off = int(rng.integers(0, w))
+        strip = (xs + off) // w
+        ids[y:y + hgt, :] = band * 100000 + strip[None, :]
+        y += hgt
+        band += 1
+    return ids
+
+
+def lonlat_to_px(lon, lat):
+    """Real lon/lat -> surface raster pixel (float)."""
+    x = (lon - LON_W) / (LON_E - LON_W) * S
+    y = (LAT_N - lat) / (LAT_N - LAT_S) * S
+    return x, y
+
+
+def load_dem(path):
+    a = tifffile.imread(path).astype(np.float32)
+    H, W = a.shape  # tile covers lat 47..46 (top->bottom), lon 12..13
+    jj, ii = np.meshgrid(np.arange(N), np.arange(N))
+    lon = LON_W + jj / (N - 1) * (LON_E - LON_W)
+    lat = LAT_N - ii / (N - 1) * (LAT_N - LAT_S)
+    r = (47.0 - lat) * H
+    c = (lon - 12.0) * W
+    # light pre-smoothing removes canopy/building spikes from the surface model
+    a = ndimage.gaussian_filter(a, 0.8)
+    h = ndimage.map_coordinates(a, [r, c], order=3, mode="nearest")
+    return h
+
+
+# --- OSM ---------------------------------------------------------------------
+def way_coords(el):
+    return [lonlat_to_px(p["lon"], p["lat"]) for p in el.get("geometry", []) if p]
+
+
+def assemble_rings(ways):
+    """Join open member ways of a multipolygon into closed rings."""
+    rings, open_ = [], [list(w) for w in ways if len(w) >= 2]
+    while open_:
+        ring = open_.pop()
+        changed = True
+        while changed and ring[0] != ring[-1]:
+            changed = False
+            for i, w in enumerate(open_):
+                if w[0] == ring[-1]:
+                    ring += w[1:]
+                elif w[-1] == ring[-1]:
+                    ring += w[::-1][1:]
+                elif w[-1] == ring[0]:
+                    ring = w[:-1] + ring
+                elif w[0] == ring[0]:
+                    ring = w[::-1][:-1] + ring
+                else:
+                    continue
+                open_.pop(i)
+                changed = True
+                break
+        if len(ring) >= 3:
+            rings.append(ring)
+    return rings
+
+
+def polygons(el):
+    """Return (outer_rings, inner_rings) in raster px for a way or relation."""
+    if el["type"] == "way":
+        c = way_coords(el)
+        return ([c] if len(c) >= 3 else []), []
+    outers, inners = [], []
+    for m in el.get("members", []):
+        if m.get("type") != "way" or "geometry" not in m:
+            continue
+        pts = [lonlat_to_px(p["lon"], p["lat"]) for p in m["geometry"] if p]
+        (inners if m.get("role") == "inner" else outers).append(pts)
+    return assemble_rings(outers), assemble_rings(inners)
+
+
+def classify_area(t):
+    n, lu, ww, w = t.get("natural"), t.get("landuse"), t.get("waterway"), t.get("water")
+    if n == "water" or ww == "riverbank":
+        return 5
+    if n in ("shingle", "sand", "bare_rock") or lu == "quarry":
+        return 2
+    if n in ("grassland", "heath", "scrub"):
+        return 3
+    if n == "wood" or lu == "forest":
+        return 7
+    if lu in ("residential", "industrial"):
+        return 8
+    if lu in ("farmland", "orchard"):
+        return 4
+    if lu == "meadow":
+        return 0
+    return None
+
+
+# Area draw order: later wins.
+AREA_ORDER = [0, 4, 7, 3, 8, 2, 5]
+ROAD_WIDTH = {"motorway": 10, "trunk": 9, "primary": 8, "secondary": 7, "tertiary": 6}
+LINE_WATER_WIDTH = {"river": 11, "canal": 4, "stream": 2}
+
+
+def rasterize(osm, args):
+    surf = Image.new("L", (S, S), 4)   # unmapped plain land = farmland
+    draw = ImageDraw.Draw(surf)
+    by_class = {k: [] for k in AREA_ORDER}
+    roads, tracks, water_lines, quarries = [], [], [], []
+    for el in osm["elements"]:
+        t = el.get("tags", {})
+        hw = t.get("highway")
+        if hw:
+            c = way_coords(el)
+            if len(c) >= 2:
+                if hw in ROAD_WIDTH:
+                    roads.append((c, ROAD_WIDTH[hw], hw))
+                elif hw == "track":
+                    tracks.append(c)
+            continue
+        ww = t.get("waterway")
+        if ww in LINE_WATER_WIDTH and el["type"] == "way":
+            water_lines.append((way_coords(el), LINE_WATER_WIDTH[ww], ww))
+            continue
+        k = classify_area(t)
+        if k is None:
+            continue
+        outer, inner = polygons(el)
+        by_class[k].append((outer, inner))
+        if t.get("landuse") == "quarry":
+            quarries.extend(outer)
+    for k in AREA_ORDER:
+        for outer, inner in by_class[k]:
+            for r in outer:
+                draw.polygon(r, fill=k)
+            for r in inner:
+                draw.polygon(r, fill=0)
+    # tracks only where they cross open country (magredi, gravel, fields): at 1:10 the full
+    # track network would be far too dense.
+    s_np = np.array(surf)
+    kept_tracks = 0
+    for c in tracks:
+        mid = c[len(c) // 2]
+        x, y = int(min(S - 1, max(0, mid[0]))), int(min(S - 1, max(0, mid[1])))
+        if s_np[y, x] in (2, 3) and kept_tracks < args.max_tracks:
+            draw.line(c, fill=9, width=3)
+            kept_tracks += 1
+    for c, w, kind in water_lines:
+        # river centre lines become the live channel through the gravel bed
+        draw.line(c, fill=5, width=w)
+    drawn_roads = 0
+    for c, w, hw in sorted(roads, key=lambda r: r[1]):
+        if hw == "tertiary" and not args.tertiary:
+            continue
+        draw.line(c, fill=1, width=w, joint="curve")
+        drawn_roads += 1
+    print(f"roads drawn {drawn_roads}, tracks {kept_tracks}, water lines {len(water_lines)}")
+    return np.array(surf), quarries
+
+
+# --- height / water edits ------------------------------------------------------
+def downsample_mask(mask_s):
+    """1 m raster mask -> fraction on the 2 m height grid."""
+    m = mask_s.astype(np.float32)
+    # sample at vertex positions (vertex i at metre i*SPACING)
+    idx = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
+    return ndimage.uniform_filter(m, 3)[np.ix_(idx, idx)]
+
+
+def edit_heights(h_real, surf, rng):
+    h = (h_real - h_real.min()) / VSCALE
+    water = downsample_mask(np.isin(surf, (5, 6)))
+    road = downsample_mask(surf == 1)
+    gravel = downsample_mask(np.isin(surf, (2, 3)))
+
+    # the DEM is a surface model: buildings and tree canopy show up as bumps.
+    town = downsample_mask(surf == 8)
+    woods = downsample_mask(surf == 7)
+    flat = ndimage.gaussian_filter(h, 6.0)
+    h = h * (1 - town) + flat * town
+    h = h * (1 - woods * 0.8) + ndimage.gaussian_filter(h, 3.0) * woods * 0.8
+    smooth = ndimage.gaussian_filter(h, 3.0)
+    # roads: flatten across their width
+    h = h * (1 - road) + smooth * road
+
+    # water: the DEM surface is the water surface; carve a bed under it
+    level = ndimage.gaussian_filter(h, 4.0)
+    wet = water > 0.5
+    dist = ndimage.distance_transform_edt(wet) * SPACING          # metres to shore
+    depth = np.clip(0.25 + dist * 0.12, 0.25, 1.6)
+    h = np.where(wet, level - depth, h)
+    # gentle banks
+    bank = ndimage.distance_transform_edt(~wet) * SPACING
+    bank_blend = np.clip(bank / 6.0, 0, 1)
+    h = np.where(~wet, level * (1 - bank_blend) + h * bank_blend + 0.15 * (1 - bank_blend), h)
+    water_level = np.where(wet, level, -1000.0)
+
+    # stony texture on gravel / magredi (small bumps), and a little everywhere
+    n1 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 1.2)
+    n2 = ndimage.gaussian_filter(rng.standard_normal(h.shape), 4.0)
+    h += (n1 * 0.22 * gravel + n2 * 1.2 * (1 - road) * (1 - water)) * (1 - road)
+    return h.astype(np.float32), water_level.astype(np.float32), dist
+
+
+def deep_water(surf, dist_grid):
+    """Mark deep water (needs a snorkel) where far from the shore."""
+    idx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
+    d = dist_grid[np.ix_(idx, idx)]
+    out = surf.copy()
+    out[(surf == 5) & (d > 3.5)] = 6
+    return out
+
+
+# --- colour -------------------------------------------------------------------
+def make_color(surf, rng, parcels):
+    lut = np.array([SURFACES[i][1] for i in range(len(SURFACES))], dtype=np.float32)
+    col = lut[surf]
+    # field patchwork: 40 m parcels on the Roman grid with different crops
+    yy, xx = np.mgrid[0:S, 0:S]
+    parcel = (parcels * 2654435761 % 1000003) % len(FIELD_TINTS)
+    tints = np.array(FIELD_TINTS, dtype=np.float32)[parcel]
+    is_field = surf == 4
+    col[is_field] = tints[is_field]
+    # crop rows, direction alternating per parcel
+    vertical = (parcels * 40503 % 7) < 4
+    rows = np.where(vertical, xx % 4 == 0, yy % 4 == 0) & is_field
+    col[rows] *= 0.9
+    # low-frequency and pixel noise
+    lf = ndimage.gaussian_filter(rng.standard_normal((S // 8, S // 8)), 2.0)
+    lf = np.kron(lf, np.ones((8, 8)))[:S, :S] * 10.0
+    hf = rng.standard_normal((S, S)) * 4.0
+    col += (lf + hf)[..., None]
+    # gravel: scattered pale stones
+    stones = (rng.random((S, S)) < 0.06) & np.isin(surf, (2, 3))
+    col[stones] += 28
+    return np.clip(col, 0, 255).astype(np.uint8)
+
+
+# --- trees --------------------------------------------------------------------
+def place_trees(surf, h_real, rng):
+    """kind 0 = poplar (plantation grid), 1 = broadleaf, 2 = shrub."""
+    trees = []
+    hr_px = ndimage.map_coordinates(h_real, [np.arange(0, S, 6) / SPACING] * 2, order=1)  # unused helper
+    # woods: jittered 7 m grid; plantations in the plain become strict poplar rows
+    step = 7
+    for y in range(3, S, step):
+        for x in range(3, S, step):
+            s = surf[y, x]
+            if s == 7:
+                hv = h_real[min(N - 1, int(y / SPACING)), min(N - 1, int(x / SPACING))]
+                if hv < 150.0:
+                    trees.append((x - S / 2, y - S / 2, 0, rng.uniform(0.9, 1.15)))
+                elif rng.random() < 0.8:
+                    trees.append((x - S / 2 + rng.uniform(-2.5, 2.5), y - S / 2 + rng.uniform(-2.5, 2.5), 1, rng.uniform(0.7, 1.3)))
+            elif s == 3 and rng.random() < 0.035:
+                trees.append((x - S / 2 + rng.uniform(-3, 3), y - S / 2 + rng.uniform(-3, 3), 2, rng.uniform(0.6, 1.4)))
+            elif s == 0 and rng.random() < 0.004:
+                trees.append((x - S / 2 + rng.uniform(-3, 3), y - S / 2 + rng.uniform(-3, 3), 1, rng.uniform(0.8, 1.3)))
+    return np.array(trees, dtype=np.float32)
+
+
+# --- points of interest -----------------------------------------------------------
+def find_pois(surf, h, quarries):
+    def to_world(px, py):
+        return float(px - S / 2), float(py - S / 2)
+
+    def height_at(wx, wz):
+        return float(h[int(np.clip((wz + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((wx + GAME_SIZE / 2) / SPACING, 0, N - 1))])
+
+    pois = {}
+    # Hamlet: Spilimbergo's position, snapped to the nearest asphalt
+    sx, sy = lonlat_to_px(12.902, 46.111)
+    road = np.argwhere(surf == 1)
+    d = (road[:, 1] - sx) ** 2 + (road[:, 0] - sy) ** 2
+    ry, rx = road[np.argmin(d)]
+    hx, hz = to_world(rx, ry)
+    pois["hamlet"] = {"x": hx, "z": hz, "y": height_at(hx, hz), "name": "Spilimbergo"}
+    # Monolith: on the magredi near Vivaro, on the magredi pixel nearest that point
+    mx, my = lonlat_to_px(12.775, 46.075)
+    mag = np.argwhere(surf == 3)
+    d = (mag[:, 1] - mx) ** 2 + (mag[:, 0] - my) ** 2
+    py, px = mag[np.argmin(d)]
+    wx, wz = to_world(px, py)
+    pois["monolith"] = {"x": wx, "z": wz, "y": height_at(wx, wz)}
+    # Floating rock: above the largest quarry pit (missing earth)
+    if quarries:
+        def area(r):
+            a = 0.0
+            for i in range(len(r)):
+                x1, y1 = r[i]; x2, y2 = r[(i + 1) % len(r)]
+                a += x1 * y2 - x2 * y1
+            return abs(a) / 2
+        q = max(quarries, key=area)
+        cx = sum(p[0] for p in q) / len(q)
+        cy = sum(p[1] for p in q) / len(q)
+        wx, wz = to_world(cx, cy)
+        pois["floating_rock"] = {"x": wx, "z": wz, "y": height_at(wx, wz), "pit_area_m2": area(q)}
+    return pois
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dem", required=True)
+    ap.add_argument("--osm", required=True)
+    ap.add_argument("--out", default="data/slice")
+    ap.add_argument("--preview", default=None, help="optional path for a preview PNG")
+    ap.add_argument("--max-tracks", type=int, default=260)
+    ap.add_argument("--tertiary", action="store_true", help="also draw tertiary roads")
+    args = ap.parse_args()
+    rng = np.random.default_rng(1977)
+    os.makedirs(args.out, exist_ok=True)
+
+    print("DEM...")
+    h_real = load_dem(args.dem)
+    print(f"  real height {h_real.min():.0f}..{h_real.max():.0f} m")
+    print("OSM...")
+    osm = json.load(open(args.osm))
+    surf, quarries = rasterize(osm, args)
+    parcels = make_parcels(rng)
+    # a few plain parcels become poplar plantations (the gridded artificial woods)
+    poplar = ((parcels * 2246822519 % 1000003) % 100 < 7) & (surf == 4)
+    surf[poplar] = 7
+    print("heights & water...")
+    h, water, dist = edit_heights(h_real, surf, rng)
+    surf = deep_water(surf, dist)
+    print("colour...")
+    col = make_color(surf, rng, parcels)
+    print("trees...")
+    trees = place_trees(surf, h_real, rng)
+    pois = find_pois(surf, h, quarries)
+
+    h.tofile(os.path.join(args.out, "height.bin"))
+    water.tofile(os.path.join(args.out, "water.bin"))
+    surf.astype(np.uint8).tofile(os.path.join(args.out, "surface.bin"))
+    Image.fromarray(col, "RGB").save(os.path.join(args.out, "color.png"), optimize=True)
+    trees.tofile(os.path.join(args.out, "trees.bin"))
+    counts = {SURFACES[k][0]: int((surf == k).sum()) for k in SURFACES}
+    meta = {
+        "game_size": GAME_SIZE, "grid": N, "spacing": SPACING, "surface_size": S,
+        "vscale": VSCALE, "hscale": 10,
+        "bbox": {"lat_n": LAT_N, "lat_s": LAT_S, "lon_w": LON_W, "lon_e": LON_E},
+        "height_range": [float(h.min()), float(h.max())],
+        "surfaces": {str(k): v[0] for k, v in SURFACES.items()},
+        "surface_pixels": counts,
+        "trees": int(len(trees)),
+        "pois": pois,
+        "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
+    }
+    json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=2)
+    print(json.dumps({k: meta[k] for k in ("height_range", "trees", "pois", "surface_pixels")}, indent=1))
+
+    if args.preview:
+        shade = ndimage.sobel(h, 1) * 0.6 - ndimage.sobel(h, 0) * 0.6
+        idx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
+        sh = shade[np.ix_(idx, idx)]
+        pv = np.clip(col.astype(np.float32) + sh[..., None] * 6, 0, 255).astype(np.uint8)
+        img = Image.fromarray(pv, "RGB")
+        d = ImageDraw.Draw(img)
+        for name, p in pois.items():
+            x, y = p["x"] + S / 2, p["z"] + S / 2
+            d.ellipse([x - 14, y - 14, x + 14, y + 14], outline=(255, 0, 0), width=4)
+            d.text((x + 18, y - 8), name, fill=(255, 0, 0))
+        img.resize((1024, 1024)).save(args.preview)
+
+
+if __name__ == "__main__":
+    main()

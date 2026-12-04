@@ -57,6 +57,7 @@ extends Resource
 @export var drift_boost_meter_gain: float = 0.18 ## boost meter gained per second of drifting
 
 @export_group("Boost")
+@export var boost_enabled: bool = true
 @export var boost_acceleration: float = 26.0
 @export var boost_max_speed_bonus: float = 14.0
 @export var boost_consumption: float = 0.33      ## meter/s
@@ -68,6 +69,30 @@ extends Resource
 @export var air_self_right: float = 5.0          ## spring that levels the car in the air
 @export var landing_assist_distance: float = 10.0 ## within this height, level to the ground below instead of world-up
 @export var air_angular_damping: float = 1.5
+
+@export_group("Surfaces & water")
+@export var offroad_grip_blend: float = 0.0      ## 0 = stock tyres, 1 = off-road grip equals asphalt
+@export var offroad_drag_mult: float = 1.0       ## multiplier on surface rolling resistance off-road
+@export var onroad_grip_mult: float = 1.0        ## chunky tyres give a little grip away on asphalt
+@export var flood_depth: float = 0.55            ## water depth (m) that floods the engine
+@export var water_drag: float = 0.9              ## 1/s of speed-proportional drag per metre of water depth
+
+@export_group("Wind")
+@export var wind_exposure: float = 1.0           ## how much gusts push the car (tall boxy cars: more)
+
+@export_group("Fuel & heat")
+@export var fuel_capacity: float = 20.0          ## litres
+@export var fuel_idle_rate: float = 0.002        ## l/s with the engine idling
+@export var fuel_throttle_rate: float = 0.026    ## l/s at full throttle
+@export var limp_max_speed: float = 4.5          ## m/s when out of fuel / engine dead
+@export var limp_acceleration: float = 2.5
+
+@export_group("Damage")
+@export var impact_damage_threshold: float = 3.5 ## m/s of sudden velocity change before parts take damage
+@export var impact_damage_mult: float = 1.0
+@export var landing_damage_threshold: float = 9.0
+@export var landing_damage_mult: float = 1.0
+@export var rough_damage_mult: float = 1.0       ## wear from fast driving on rough ground
 
 @export_group("Recovery")
 @export var auto_reset_after: float = 2.0        ## seconds upside-down / on its side before auto respawn

@@ -24,7 +24,7 @@ var script_steps := [
 
 
 func _initialize() -> void:
-	main = load("res://scenes/main.tscn").instantiate()
+	main = load("res://scenes/test_track.tscn").instantiate()
 	root.add_child(main)
 
 

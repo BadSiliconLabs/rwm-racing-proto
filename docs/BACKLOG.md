@@ -117,12 +117,20 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 ---
 
-## Current prototype: known issues and leftovers
+## Milestone 1: known issues and loose ends
 
-- [ ] Tyre smoke puffs have a hard flat bottom where they cut into the ground (needs soft particles or a higher spawn point)
-- [ ] Not yet tested on a physical Android phone: touch button sizes, frame rate
-- [ ] Tilt steering direction may need flipping on some devices
-- [ ] The procedural engine audio is generated per sample in GDScript and may be too heavy on low-end phones
-- [ ] Racing-prototype pieces to retire or rethink for Orsetto: the oval test track, the lap-driving AI cars,
-      and whether drift mini-turbo and boost fit an exploration game
-- [ ] The handling is tuned as a racing car; Orsetto needs a lower-power, heavier-roll, more grounded profile
+- [ ] **Not yet run on a physical phone.** No profiling yet for frame rate, chunk streaming cost
+      (about 3.5 ms per full-detail chunk on desktop; streaming is time-budgeted), touch button sizes
+      or tilt direction.
+- [ ] Engine and radio audio are synthesised per sample in GDScript. They are placeholders and may be
+      heavy on low-end phones; replace them with sampled loops.
+- [ ] Dust puffs have a hard flat bottom where they cut into the ground (needs soft particles).
+- [ ] The hamlet is sparse; houses that would touch the curving road are moved back or dropped.
+- [ ] The monolith sits at the edge of the magredi, so the nearby ground is mostly fields.
+- [ ] Upgrades are free at the workshop, because the economy is an open design question.
+- [ ] Only one timed-run route is stored at a time, with one ghost.
+- [ ] Wind doesn't yet move trees, dust or the camera; it only pushes the car.
+- [ ] Orsetto's model is a placeholder built from boxes.
+- [ ] Night readability needs a pass on a real screen; brightness depends a lot on the device.
+- [ ] The old racing test track and lap AI remain only as a handling regression test
+      (`scenes/test_track.tscn`); the drift mini-turbo and boost are switched off for Orsetto.

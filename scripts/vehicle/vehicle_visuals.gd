@@ -27,6 +27,7 @@ var _smoke: Array[CPUParticles3D] = []
 var _sparks: Array[CPUParticles3D] = []
 var _flames: Array[MeshInstance3D] = []
 var _spark_mat: StandardMaterial3D
+var _wheel_parts: Array[Node] = []      # everything _build_wheels created (for rebuilds)
 
 
 func _ready() -> void:
@@ -41,6 +42,42 @@ func _ready() -> void:
 	# wheels must be created after the vehicle collected its markers
 	_build_wheels.call_deferred()
 	vehicle.boost_fired.connect(_on_boost_fired)
+	vehicle.loadout_changed.connect(_on_loadout_changed)
+
+
+func _on_loadout_changed() -> void:
+	rebuild_wheels()
+
+
+func rebuild_wheels() -> void:
+	for n in _wheel_parts:
+		n.queue_free()
+	_wheel_parts.clear()
+	_wheel_nodes.clear()
+	_wheel_spin.clear()
+	_smoke.clear()
+	_sparks.clear()
+	_build_wheels()
+
+
+## Override to build tyre meshes for a specific car. Returns the node that spins.
+func _make_tyre(spin: Node3D, radius: float, tire_mat: Material, rim_mat: Material) -> void:
+	var tire := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = 0.32
+	cm.radial_segments = 16
+	tire.mesh = cm
+	tire.material_override = tire_mat
+	tire.rotation = Vector3(0, 0, PI * 0.5)
+	spin.add_child(tire)
+	var rim := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.34, radius * 1.3, 0.12)
+	rim.mesh = bm
+	rim.material_override = rim_mat
+	spin.add_child(rim)
 
 
 func set_color(c: Color) -> void:
@@ -88,7 +125,7 @@ func _build_placeholder_body() -> void:
 	# boost flames
 	var flame_mat := _mat(Color(0.4, 0.7, 1.0), 0, 0.5, true)
 	flame_mat.emission_energy_multiplier = 4.0
-	for x in [-0.4, 0.4]:
+	for x: float in [-0.4, 0.4]:
 		var mi := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.0
@@ -126,24 +163,10 @@ func _build_wheels() -> void:
 		var pivot := Node3D.new()
 		pivot.position = w.mount
 		add_child(pivot)
+		_wheel_parts.append(pivot)
 		var spin := Node3D.new()
 		pivot.add_child(spin)
-		var tire := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = t.wheel_radius
-		cm.bottom_radius = t.wheel_radius
-		cm.height = 0.32
-		cm.radial_segments = 16
-		tire.mesh = cm
-		tire.material_override = tire_mat
-		tire.rotation = Vector3(0, 0, PI * 0.5)
-		spin.add_child(tire)
-		var rim := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.34, t.wheel_radius * 1.3, 0.12)
-		rim.mesh = bm
-		rim.material_override = rim_mat
-		spin.add_child(rim)
+		_make_tyre(spin, t.wheel_radius, tire_mat, rim_mat)
 		_wheel_nodes.append(pivot)
 		_wheel_spin.append(spin)
 
@@ -173,6 +196,7 @@ func _build_wheels() -> void:
 			grad.set_color(1, Color(0.9, 0.9, 0.9, 0.0))
 			smoke.color_ramp = grad
 			add_child(smoke)
+			_wheel_parts.append(smoke)
 			_smoke.append(smoke)
 
 			var sparks := CPUParticles3D.new()
@@ -190,6 +214,7 @@ func _build_wheels() -> void:
 			sparks.initial_velocity_max = 6.0
 			sparks.gravity = Vector3(0, -12, 0)
 			add_child(sparks)
+			_wheel_parts.append(sparks)
 			_sparks.append(sparks)
 
 
@@ -205,6 +230,11 @@ func _soft_dot() -> Texture2D:
 	tex.width = 64
 	tex.height = 64
 	return tex
+
+
+## Extra condition for tyre dust (e.g. driving fast on gravel). Override per car/world.
+func _dusty_now() -> bool:
+	return false
 
 
 func _on_boost_fired(level: int) -> void:
@@ -242,7 +272,7 @@ func _process(dt: float) -> void:
 			var contact := w.contact_point if w.grounded else global_transform * (pivot.position - Vector3(0, t.wheel_radius, 0))
 			smoke.global_position = contact + Vector3.UP * 0.15
 			sparks.global_position = contact + Vector3.UP * 0.05
-			var sliding := absf(vehicle.lateral_speed) > 5.0
+			var sliding := absf(vehicle.lateral_speed) > 5.0 or _dusty_now()
 			var burnout := vehicle.input.throttle > 0.5 and absf(vehicle.forward_speed) < 6.0 and vehicle.input.brake > 0.5
 			smoke.emitting = w.grounded and (vehicle.is_drifting() or sliding or burnout)
 			var lvl := vehicle.get_drift_level()

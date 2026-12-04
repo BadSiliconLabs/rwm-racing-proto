@@ -17,6 +17,8 @@ signal drift_started(direction: int)
 signal drift_ended(boost_level: int)
 signal boost_fired(level: int)
 signal respawned
+signal loadout_changed
+signal part_damaged(part: String, amount: float)
 
 @export var tuning: VehicleTuning
 ## Names of child Node3D markers placed at the top of each suspension strut.
@@ -25,6 +27,11 @@ signal respawned
 
 ## Filled every physics tick by whoever controls this car.
 var input := VehicleInput.new()
+## What the car may ask about the world (surface, water, wind). Set by the level.
+var world: WorldQuery = WorldQuery.new()
+## Parts fitted; the effective `tuning` = loadout applied to `base_tuning`.
+var loadout := VehicleLoadout.new()
+var base_tuning: VehicleTuning
 
 # --- per-wheel runtime data (read by VehicleVisuals) ---------------------------
 class Wheel:
@@ -49,6 +56,9 @@ var drift_dir: int = 0
 var drift_charge: float = 0.0
 var upside_down_time: float = 0.0
 var spawn_transform := Transform3D.IDENTITY
+var condition := VehicleCondition.new()
+var lights_on := false
+var sim_time: float = 0.0
 
 # --- derived / smoothed values (recomputed from state, safe to not replicate) ---
 var steer_smoothed: float = 0.0
@@ -63,11 +73,19 @@ var airborne_time: float = 0.0
 var _prev_drift_held := false
 var _pending_state: VehicleState = null
 var _last_air_vertical_speed: float = 0.0
+# surface / water telemetry
+var current_surface: int = Surfaces.ASPHALT
+var surface_rough: float = 0.0
+var water_depth: float = 0.0
+var limp := false
 
 
 func _ready() -> void:
 	if tuning == null:
 		tuning = VehicleTuning.new()
+	base_tuning = tuning
+	tuning = loadout.apply(base_tuning)
+	condition.fuel = tuning.fuel_capacity
 	mass = tuning.mass
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = tuning.center_of_mass_offset
@@ -107,6 +125,9 @@ func _ready() -> void:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	tick += 1
+	sim_time += dt
+	if input.lights:
+		lights_on = not lights_on
 
 	if _pending_state != null:
 		_apply_state_now(state, _pending_state)
@@ -131,13 +152,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var steer_target := clampf(input.steer, -1.0, 1.0)
 	var steer_rate := t.steer_smoothing if absf(steer_target) > absf(steer_smoothed) else t.steer_return_smoothing
 	steer_smoothed = move_toward(steer_smoothed, steer_target, steer_rate * dt)
+	var steer_eff := clampf(steer_smoothed + condition.steer_pull(), -1.0, 1.0)
 
 	# --- suspension ---------------------------------------------------------
 	var space := state.get_space_state()
 	var ray_len := t.suspension_rest_length + t.wheel_radius
 	var wheel_mass := mass / maxf(1.0, float(wheels.size()))
 	var omega := TAU * t.suspension_frequency
-	var k := wheel_mass * omega * omega
+	var k := wheel_mass * omega * omega * lerpf(0.65, 1.0, condition.part("suspension"))
 	var c := wheel_mass * 2.0 * t.suspension_damping * omega
 	var max_force := wheel_mass * 9.81 * t.max_suspension_force_mult * 2.0
 	var min_normal_y := cos(deg_to_rad(t.max_drivable_slope_deg))
@@ -175,6 +197,52 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var g_frac := float(grounded_count) / maxf(1.0, float(wheels.size()))
 	ground_normal = normal_sum.normalized() if grounded_count > 0 else Vector3.UP
 
+	# --- surface & water under the wheels -------------------------------------
+	var s_grip := 0.0
+	var s_drag := 0.0
+	var s_accel := 0.0
+	var s_rough := 0.0
+	var contact_y := 0.0
+	var counts := {}
+	for w in wheels:
+		if not w.grounded:
+			continue
+		var sid := world.surface_at(w.contact_point.x, w.contact_point.z)
+		counts[sid] = counts.get(sid, 0) + 1
+		var sp := Surfaces.get_params(sid)
+		var g: float = sp.grip
+		var d: float = sp.drag
+		if sp.offroad:
+			g = lerpf(g, 1.0, t.offroad_grip_blend)
+			d *= t.offroad_drag_mult
+		else:
+			g *= t.onroad_grip_mult
+		s_grip += g
+		s_drag += d
+		s_accel += sp.accel
+		s_rough += sp.rough
+		contact_y += w.contact_point.y
+	if grounded_count > 0:
+		var inv := 1.0 / grounded_count
+		s_grip *= inv
+		s_drag *= inv
+		s_accel *= inv
+		s_rough *= inv
+		contact_y *= inv
+		var best := -1
+		for sid in counts:
+			if best < 0 or counts[sid] > counts[best]:
+				best = sid
+		current_surface = best
+	else:
+		s_grip = 1.0
+		s_accel = 1.0
+		contact_y = xf.origin.y - 0.6
+	s_grip *= condition.tyre_grip()
+	surface_rough = s_rough
+	var wl := world.water_level_at(xf.origin.x, xf.origin.z)
+	water_depth = maxf(0.0, wl - contact_y) if wl > -1.0e9 else 0.0
+
 	# Directions projected on the ground plane (or world plane in the air).
 	var n := ground_normal if grounded_count > 0 else up
 	var fwd_g := (fwd - n * fwd.dot(n)).normalized()
@@ -186,7 +254,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# Landing detection.
 	if grounded_count > 0:
 		if airborne_time > 0.25:
-			landed.emit(absf(_last_air_vertical_speed))
+			var vs := absf(_last_air_vertical_speed)
+			landed.emit(vs)
+			if vs > t.landing_damage_threshold:
+				var over := vs - t.landing_damage_threshold
+				_damage_part("suspension", minf(over * 0.035, 0.3) * t.landing_damage_mult)
+				_damage_part("tyres", minf(over * 0.01, 0.1) * t.landing_damage_mult)
 		airborne_time = 0.0
 	else:
 		airborne_time += dt
@@ -217,22 +290,44 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	# --- boost ----------------------------------------------------------------
 	boost_timer = maxf(0.0, boost_timer - dt)
-	var using_meter := input.boost and boost_amount > 0.0
+	var using_meter := input.boost and boost_amount > 0.0 and t.boost_enabled
 	if using_meter:
 		boost_amount = maxf(0.0, boost_amount - t.boost_consumption * dt)
 	else:
 		boost_amount = minf(1.0, boost_amount + t.boost_regen * dt)
 	boost_active = using_meter or boost_timer > 0.0
 
+	# --- engine: fuel, heat, flooding, limp mode -------------------------------
+	var throttle := clampf(input.throttle, 0.0, 1.0)
+	if condition.fuel > 0.0:
+		condition.fuel = maxf(0.0, condition.fuel - (t.fuel_idle_rate + t.fuel_throttle_rate * throttle) * dt)
+	var heat_target := 82.0 + 30.0 * throttle * (1.0 - condition.part("radiator")) + 8.0 * throttle
+	var heat_rate := 0.08 if heat_target > condition.engine_temp else 0.05
+	condition.engine_temp = lerpf(condition.engine_temp, heat_target, 1.0 - exp(-heat_rate * dt))
+	if condition.is_overheating():
+		_damage_part("engine", 0.004 * dt)
+	if water_depth > t.flood_depth and not condition.flooded:
+		condition.flooded = true
+		part_damaged.emit("engine", 0.0)
+	if grounded_count > 0 and surface_rough > 0.3 and speed > 14.0:
+		var wear := (surface_rough - 0.3) * (speed - 14.0) * 0.00012 * t.rough_damage_mult * dt
+		_damage_part("tyres", wear)
+		_damage_part("suspension", wear * 0.5)
+	condition.odometer += speed * dt / 1000.0
+	limp = condition.is_limp()
+
 	# --- longitudinal drive ---------------------------------------------------
 	if grounded_count > 0:
 		var top := t.max_speed + (t.boost_max_speed_bonus if boost_active else 0.0)
+		var accel := t.acceleration * s_accel * condition.power_multiplier()
+		if limp:
+			top = minf(top, t.limp_max_speed)
+			accel = minf(accel, t.limp_acceleration)
 		var a := 0.0
-		var throttle := clampf(input.throttle, 0.0, 1.0)
 		var brake := clampf(input.brake, 0.0, 1.0)
 		if throttle > 0.0 and forward_speed < top:
 			var r := clampf(maxf(forward_speed, 0.0) / top, 0.0, 1.0)
-			a += t.acceleration * throttle * (1.0 - pow(r, t.accel_curve_exp))
+			a += accel * throttle * (1.0 - pow(r, t.accel_curve_exp))
 			if forward_speed < 0.0:   # pressing gas while rolling backwards = brake
 				a += t.brake_deceleration * throttle
 		if brake > 0.0:
@@ -240,8 +335,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				a -= t.brake_deceleration * brake
 			elif forward_speed > -t.reverse_max_speed:
 				a -= t.reverse_acceleration * brake
+		# rolling resistance (surface + water) and coasting
+		var resist := s_drag
 		if throttle <= 0.01 and brake <= 0.01:
-			a -= signf(forward_speed) * minf(t.coast_deceleration, absf(forward_speed) / dt)
+			resist += t.coast_deceleration
+		a -= signf(forward_speed) * minf(resist, absf(forward_speed) / dt)
+		if limp and forward_speed > top:
+			a -= 3.0
 		if drift_dir != 0:
 			a *= t.drift_speed_keep
 		elif drift_held and absf(forward_speed) > 1.0:
@@ -254,6 +354,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if pv.length() > 1.0:
 				drive_dir = pv.normalized()
 		lv += drive_dir * a * dt * g_frac
+		# water: drag grows with speed and depth, so the car wades instead of sticking
+		if water_depth > 0.02:
+			var planar_w := lv - n * lv.dot(n)
+			lv -= planar_w * (1.0 - exp(-water_depth * t.water_drag * dt))
 		# downforce keeps the car glued in banks / over crests
 		lv -= n * t.downforce * speed * speed * dt * g_frac
 
@@ -263,11 +367,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if forward_speed < top_b:
 			lv += boost_dir * t.boost_acceleration * dt
 
+	# wind gusts (stronger when airborne, nothing in the water)
+	var wind := world.wind_at(xf.origin, sim_time)
+	if wind != Vector3.ZERO:
+		lv += wind * t.wind_exposure * (1.6 if grounded_count == 0 else 1.0) * dt
+
 	# quadratic air drag
 	lv -= lv * lv.length() * t.air_drag * dt
 
 	# --- lateral grip ---------------------------------------------------------
-	var grip_target := t.lateral_grip
+	var grip_target := t.lateral_grip * s_grip
 	if drift_dir != 0:
 		grip_target = t.drift_lateral_grip
 	elif grounded_count == 0:
@@ -310,8 +419,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			var s := absf(forward_speed)
 			var low := clampf(s / t.steer_full_speed, 0.0, 1.0)
 			var hi := clampf(s / t.max_speed, 0.0, 1.0)
-			var rate := lerpf(t.max_yaw_rate, t.high_speed_yaw_rate, hi) * low
-			desired_yaw = -steer_smoothed * rate * (1.0 if forward_speed >= -0.5 else -1.0)
+			var rate := lerpf(t.max_yaw_rate, t.high_speed_yaw_rate, hi) * low * lerpf(1.0, s_grip, 0.5)
+			desired_yaw = -steer_eff * rate * (1.0 if forward_speed >= -0.5 else -1.0)
 		var current_yaw := av.dot(n)
 		av += n * (desired_yaw - current_yaw) * (1.0 - exp(-response * dt)) * g_frac
 		# roll damping: keeps the car flat in hard corners (no tipping over)
@@ -339,6 +448,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var dv := impulse_sum / mass
 		if dv > 2.0:
 			impact.emit(dv)
+		if dv > t.impact_damage_threshold:
+			var dmg := (dv - t.impact_damage_threshold) * 0.03 * t.impact_damage_mult
+			# where did we hit? front hits break the radiator and lights
+			var cp := state.get_contact_local_position(0)
+			var local_z := (xf.affine_inverse() * cp).z
+			if local_z < -0.8:
+				_damage_part("radiator", dmg * 1.2)
+				_damage_part("lights", dmg * 1.5)
+				_damage_part("engine", dmg * 0.4)
+			_damage_part("suspension", dmg * 0.6)
 
 	# --- auto recovery ----------------------------------------------------------
 	if up.dot(Vector3.UP) < 0.35 and (speed < 4.0 or grounded_count == 0):
@@ -364,6 +483,35 @@ func _end_drift() -> void:
 	drift_ended.emit(level)
 	drift_dir = 0
 	drift_charge = 0.0
+
+
+func _damage_part(part_name: String, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	condition.damage(part_name, amount)
+	if amount > 0.02:
+		part_damaged.emit(part_name, amount)
+
+
+## Fit/remove parts. Rebuilds the effective tuning (physics picks it up next tick).
+func set_loadout(id: String, on: bool) -> void:
+	loadout.set_fitted(id, on)
+	_refresh_tuning()
+
+
+func _refresh_tuning() -> void:
+	tuning = loadout.apply(base_tuning)
+	center_of_mass = tuning.center_of_mass_offset
+	loadout_changed.emit()
+
+
+## Workshop / petrol station services.
+func repair_all() -> void:
+	condition.repair_all()
+
+
+func refuel(litres: float) -> void:
+	condition.fuel = minf(tuning.fuel_capacity, condition.fuel + litres)
 
 
 func _upright_here(xf: Transform3D) -> Transform3D:
@@ -419,6 +567,9 @@ func get_state() -> VehicleState:
 	s.drift_dir = drift_dir
 	s.drift_charge = drift_charge
 	s.upside_down_time = upside_down_time
+	s.lights_on = lights_on
+	s.condition = condition.to_dict()
+	s.loadout = loadout.to_dict()
 	return s
 
 
@@ -437,3 +588,9 @@ func _apply_state_now(state: PhysicsDirectBodyState3D, s: VehicleState) -> void:
 	drift_dir = s.drift_dir
 	drift_charge = s.drift_charge
 	upside_down_time = s.upside_down_time
+	lights_on = s.lights_on
+	if not s.condition.is_empty():
+		condition = VehicleCondition.from_dict(s.condition)
+	if not s.loadout.is_empty() and s.loadout != loadout.to_dict():
+		loadout.from_dict(s.loadout)
+		_refresh_tuning.call_deferred()

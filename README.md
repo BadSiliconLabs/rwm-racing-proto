@@ -1,134 +1,124 @@
-# RWM Racing — Arcade Vehicle Controller Prototype
+# Orsetto
 
-![Drift](screenshots/04_drift_lvl.png)
+![Monolith on the magredi](screenshots/slice/05_magredi_monolith.png)
 
-Third-person arcade car controller for **desktop (Linux/Windows/macOS) and Android**, built
-with **Godot 4.5** (Jolt physics, mobile renderer). Everything — car, track, particles,
-engine sound, touch UI — is generated in code, so there are no asset dependencies.
+An open-world driving game for desktop and Android, built with **Godot 4.5**. You are Orsetto, a
+small boxy '90s car, in a scaled-down, eerie Friuli Venezia Giulia: poplar grids, straight roads,
+gravel riverbeds, and monoliths and floating rocks nobody explains. There's no timer and nothing
+forcing you anywhere. You drive, upgrade the car and explore.
 
-## Download
+Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work: [docs/BACKLOG.md](docs/BACKLOG.md)
 
-Android APK (arm64, debug-signed): see [Releases](../../releases/latest).
+## Milestone 1: the Tagliamento + magredi slice
 
-## Run it
+| | |
+|---|---|
+| ![](screenshots/slice/03_tagliamento_fog.png) | ![](screenshots/slice/04_river_crossing.png) |
+| ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
-1. Install Godot **4.5.x** (standard build, not .NET) from godotengine.org.
-2. Open `project.godot` in the editor and press **F5**, or from a shell run `godot --path .`.
+**The world: 2 × 2 km built from real data**
+- 20 × 20 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
+  Copernicus elevation model and OpenStreetMap; the pipeline is described in [tools/README.md](tools/README.md).
+- It includes the braided Tagliamento with live channels (some deep), the Meduna and Cellina
+  gravel beds, the magredi, wooded hills in the north, field strips and poplar plantations.
+- The terrain streams in 128 m chunks with 3 levels of detail and a per-frame build budget.
+  Physics exists only around the car, and trees have collision.
+- Surface types change grip, rolling resistance and dust: asphalt, gravel, magredi, fields,
+  grass, woods, town, tracks, water and deep water.
 
-### Controls
+**Orsetto**
+- An unbranded lookalike of a '90s city car. It's light, tall and underpowered, with visible body
+  roll. Top speed is about 120 km/h.
+- **Damage by part:** tyres, suspension, radiator, engine and lights. Crashes, hard landings and
+  fast driving on rough ground wear them down. A bent suspension pulls the car to one side, a
+  damaged radiator overheats, and broken lights flicker.
+- **Fuel:** a 20-litre tank lasts about 12 minutes of full throttle.
+- **Limp mode:** with no fuel or a dead or flooded engine, the car still crawls at about
+  15 km/h. There is never a game over.
+- **Water:** the car wades at reduced speed. Deep channels flood a stock engine.
+- **Upgrades, fitted at the workshop:** all-terrain tyres, a lift kit, a snorkel and a roof light
+  bar. Each changes the handling data and appears on the model.
 
-| Action | Keyboard | Gamepad | Touch (Android) |
+**Places**
+- **Spilimbergo**, a hamlet with houses, a bell tower, town signs, a petrol station (stop under
+  the canopy to refuel) and a workshop (stop inside to repair and fit parts).
+- **The monolith** on the magredi.
+- **The floating rock** above a gravel-quarry pit, with grass and trees on top and dust falling.
+
+**Time and weather:** a 24-minute day/night cycle, fog banks on the plain at dawn, and gusty
+north-east wind that pushes the car, especially in the air.
+
+**Diegetic interface**
+- **The dashboard is the HUD:** speedometer, fuel and temperature needles, odometer, clock,
+  warning lamps and a green LCD.
+- **The car radio:** music, weather reports that match the real weather, and a numbers station
+  that only comes in near the strange places. Static rises near them.
+- Headlights switch on by themselves at dusk and in fog.
+
+**Activities:** timed runs and ghost cars. Drop a START flag anywhere, then a FINISH flag; drive
+out of the start ring to begin. The best run is saved and replayed as a ghost.
+
+**Look:** low-poly, rendered at one third resolution, with a limited-palette dither shader
+(toggle with P).
+
+## Controls
+
+| Action | Keyboard | Gamepad | Touch |
 |---|---|---|---|
-| Gas / Brake-Reverse | W / S (or ↑ / ↓) | RT / LT | GAS / BRAKE |
-| Steer | A / D (or ← / →) | Left stick | Drag anywhere on left half (or TILT) |
-| Drift | Space | RB / B | DRIFT |
-| Boost | Shift | LB / Y | BOOST |
+| Gas / brake-reverse | W / S | RT / LT | GAS / BRAKE |
+| Steer | A / D | left stick | drag on the left half, or TILT |
+| Handbrake slide | Space | RB / B | H-BRAKE |
+| Headlights | L | D-pad up | LIGHTS |
+| Radio station | N | D-pad down | RADIO |
+| Timed-run flag | T | Y | FLAG |
+| Close workshop | E | Start | Drive out |
 | Reset car | R | Back | RESET |
-| Camera preset | C | R3 | — |
-| Debug telemetry | F1 | | |
-| Toggle touch UI (mouse emulates touch) | F2 | | |
+| Camera | C | R3 | |
+| Pixel shader on/off | P | | |
+| Debug info / touch UI | F1 / F2 | | |
 
-**Drift → mini-turbo:** hold Drift while steering at speed. The car holds a slip angle and keeps
-its speed. Steer into the drift to tighten the line, or against it to widen it. The sparks change
-colour as the charge rises (blue → orange → purple). Release Drift to fire a mini-turbo whose
-strength depends on the charge level. Drifting also refills the boost meter.
+## Build and run
 
-## Builds
-
-`export_presets.cfg` has three presets: **Android** (arm64, APK without Gradle), **Linux** and **Windows**.
+Open `project.godot` in Godot 4.5.x and press F5. To build:
 
 ```sh
-godot --headless --path . --export-debug Android   # -> build/android/rwm_racing_proto.apk
-godot --headless --path . --export-debug Linux     # -> build/linux/rwm_racing_proto.x86_64
-godot --headless --path . --export-debug Windows   # -> build/windows/rwm_racing_proto.exe
+godot --headless --path . --export-debug Android   # build/android/orsetto.apk
+godot --headless --path . --export-debug Linux     # build/linux/orsetto.x86_64
+godot --headless --path . --export-debug Windows   # build/windows/orsetto.exe
 ```
 
-To export for Android you need:
-- the Godot 4.5.x export templates (Editor → Manage Export Templates),
-- the Android SDK (`platform-tools`, `build-tools;35.0.0`, `platforms;android-35`),
-- JDK 17 or newer.
+Android exports need the export templates, the Android SDK (platform-tools,
+build-tools 35, platform 35), JDK 17 or newer, and a debug keystore set in Editor Settings.
 
-Set the SDK, JDK and debug keystore paths under Editor Settings → Export → Android. To install the
-APK on a phone: `adb install -r build/android/rwm_racing_proto.apk`.
-The mobile renderer needs a Vulkan-capable device; for very old phones, switch
-`rendering_method.mobile` to `gl_compatibility`.
-
-## Architecture
+## Code map
 
 ```
-scripts/
-  vehicle/
-    vehicle_input.gd     VehicleInput  – one tick of driver intent (+ 4-byte net encoding)
-    vehicle_state.gd     VehicleState  – full sim snapshot (for reconciliation / replays)
-    vehicle_tuning.gd    VehicleTuning – every feel knob, as a Resource (.tres per car type)
-    arcade_vehicle.gd    ArcadeVehicle – the simulation (RigidBody3D + raycast suspension)
-    vehicle_visuals.gd   wheels, body lean, smoke, drift sparks, boost flame (cosmetic only)
-  input/
-    input_setup.gd       autoload, input map in code
-    local_input_provider.gd  keyboard + gamepad + touch → VehicleInput
-    ai_input_provider.gd     simple lap-driving AI → VehicleInput
-  camera/chase_camera.gd   third-person camera (local only)
-  audio/engine_audio.gd    procedural engine + tyre squeal
-  ui/hud.gd, ui/touch_controls.gd
-  world/test_track.gd      procedural banked circuit + infield playground
-  game/game.gd             bootstrap; spawn_vehicle() is the single spawn seam
-tests/                     headless feel/regression tests and a screenshot tour
+scripts/vehicle/   arcade_vehicle (simulation), vehicle_condition (damage/fuel/heat),
+                   vehicle_loadout (upgrades), vehicle_tuning, orsetto_visuals
+scripts/world/     slice_world (data + queries), terrain_streamer, landmarks,
+                   time_weather, surfaces, world_query
+scripts/game/      slice_game (main scene), run_manager (timed runs + ghosts)
+scripts/ui/        dashboard, garage_panel, touch_controls
+scripts/audio/     engine_audio, radio
+tools/             bake_slice.py (real data -> data/slice/)
+tests/             headless and screenshot tests (see below)
 ```
 
-### How the car works (`arcade_vehicle.gd`)
-The car is **not** a tyre simulation. It uses a small set of rules, each tuned for feel:
-- **Suspension:** 4 raycasts with spring/damper forces, set by frequency (Hz) and damping ratio, so
-  the tuning doesn't depend on mass. Hits steeper than `max_drivable_slope_deg` are ignored, so a
-  car can't climb walls.
-- **Steering:** a yaw-rate controller. The target turn rate depends on speed (none when stopped,
-  sharp at mid speed, calmer at top speed), and it is reached exponentially. This makes steering
-  predictable on a keyboard and on a touch screen.
-- **Grip:** removes sideways velocity at a fixed rate and *redirects* that momentum instead of
-  scrubbing it, so cornering keeps your speed.
-- **Drift:** kart-style. The *velocity vector* follows an arc, and the body holds a target slip
-  angle against it. When the drift ends, grip eases back in, which gives the "catch".
-- **Air:** the car self-levels in the air. Landing assist aligns it to the surface it's about to
-  land on, and extra gravity keeps jumps punchy.
-- **Recovery:** the car respawns upright automatically if it ends up on its roof or side. R
-  respawns it manually.
-
-Measured with the default tuning (`tests/feel_test.gd`): 0–100 km/h in 2.6 s, top speed about
-150 km/h (about 200 with boost), a 25 m turning circle at 130 km/h, and a steady 34° drift that
-keeps about 95% of its speed.
-
-### Tuning
-Select `Vehicle` in `scenes/vehicle.tscn` and edit the `tuning` resource in the Inspector, or save
-variants as `.tres` files (truck, kart, …). F1 in-game shows live telemetry.
-To replace the car art, put a mesh under `Visuals/BodyPivot` and move the `Wheel*` markers.
-
-## Multiplayer readiness
-
-The prototype is structured so networking can be added without touching the feel code:
-
-1. **Input/sim separation.** `ArcadeVehicle` reads only `vehicle.input` and never the `Input`
-   singleton. The local player, the AI and (later) the network all fill the same `VehicleInput`.
-   `VehicleInput.to_bytes()` packs it into 4 bytes per tick.
-2. **Snapshot state.** `get_state()` / `set_state()` cover the rigid body plus all controller state
-   (boost, drift charge, timers), and each car has a `tick` counter.
-3. **Cosmetics are separate.** Camera, visuals, audio and HUD only *read* telemetry, so remote cars
-   render the same way from replicated state.
-4. **One spawn seam.** `game.gd: spawn_vehicle(peer_id, slot, is_local)`. Spawn points come from
-   `TestTrack.get_spawn_transform(slot)`.
-
-Recommended next step: a **server-authoritative** model on Godot's high-level multiplayer
-(ENet on desktop/LAN, WebSocket/WebRTC if needed):
-- Clients send `VehicleInput` bytes every tick (redundantly, with the last N inputs, over unreliable channels).
-- The server simulates every car and broadcasts `VehicleState` snapshots at 20–30 Hz.
-- The local car uses client-side prediction. When a snapshot disagrees, correct it softly by
-  blending the position and velocity error over about 100–200 ms rather than snapping. Jolt can't
-  step a single body on its own, so full rollback isn't practical. Soft correction works well for
-  arcade racing.
-- Remote cars use snapshot interpolation about 100 ms behind, with optional extrapolation from velocity.
+The car simulation reads only a `VehicleInput` struct and a `WorldQuery` (surface, water, wind).
+All of its state, including damage, fuel and loadout, is in `VehicleState`. This keeps
+multiplayer ready to add later; see the backlog.
 
 ## Tests
 
 ```sh
-godot --headless --path . -s res://tests/feel_test.gd     # handling metrics
-godot --headless --path . -s res://tests/drive_test.gd    # scripted drive with AI cars
-xvfb-run godot --path . -s res://tests/screenshot_tour.gd -- /tmp/shots [touch]
+godot --headless --path . -s res://tests/slice_test.gd    # surfaces, water, snorkel, fuel, landing damage
+godot --headless --path . -s res://tests/stream_test.gd   # chunk build times, fast drive across chunks
+godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on the old racing test track
+xvfb-run godot --path . -s res://tests/slice_screens.gd -- /tmp/shots
 ```
+
+## Credits
+
+Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V.
+2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the
+European Union and ESA.

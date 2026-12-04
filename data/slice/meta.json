@@ -1,0 +1,63 @@
+{
+  "game_size": 2048,
+  "grid": 1025,
+  "spacing": 2.0,
+  "surface_size": 2048,
+  "vscale": 4.0,
+  "hscale": 10,
+  "bbox": {
+    "lat_n": 46.2,
+    "lat_s": 46.02,
+    "lon_w": 12.74,
+    "lon_e": 13.0
+  },
+  "height_range": [
+    -0.049958907067775726,
+    124.71788024902344
+  ],
+  "surfaces": {
+    "0": "grass",
+    "1": "asphalt",
+    "2": "gravel",
+    "3": "magredi",
+    "4": "field",
+    "5": "water",
+    "6": "deep_water",
+    "7": "woods",
+    "8": "town",
+    "9": "track"
+  },
+  "surface_pixels": {
+    "grass": 67897,
+    "asphalt": 125753,
+    "gravel": 283185,
+    "magredi": 252429,
+    "field": 2539184,
+    "water": 125764,
+    "deep_water": 74624,
+    "woods": 550175,
+    "town": 133787,
+    "track": 41506
+  },
+  "trees": 9948,
+  "pois": {
+    "hamlet": {
+      "x": 237.0,
+      "z": 4.0,
+      "y": 18.580018997192383,
+      "name": "Spilimbergo"
+    },
+    "monolith": {
+      "x": -826.0,
+      "z": 483.0,
+      "y": 19.84967613220215
+    },
+    "floating_rock": {
+      "x": -30.373585696467103,
+      "z": -119.55120048044932,
+      "y": 19.626888275146484,
+      "pit_area_m2": 3945.281330681697
+    }
+  },
+  "attribution": "Map data \u00a9 OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA."
+}

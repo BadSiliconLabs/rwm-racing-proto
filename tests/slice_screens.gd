@@ -1,0 +1,120 @@
+## Screenshot tour of the slice (needs a display / xvfb).
+##   godot --path . -s res://tests/slice_screens.gd -- <out_dir>
+extends SceneTree
+
+var game: Node
+var car: ArcadeVehicle
+var out_dir := "user://slice_shots"
+var shots: Array = []
+var idx := -1
+var timer := 0.0
+var steer_actions: Array = []
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out_dir = args[0]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	game = load("res://scenes/slice.tscn").instantiate()
+	root.add_child(game)
+
+
+func _setup_list() -> void:
+	var w: SliceWorld = game.world
+	var lm: Landmarks = game.landmarks
+	var sp: Transform3D = lm.spawn
+	var mono: Vector3 = lm.monolith_pos
+	var rock: Vector3 = lm.floating_rock_pos
+	var deep := _find(w, Surfaces.DEEP_WATER, sp.origin)
+	var gravel := _find(w, Surfaces.GRAVEL, deep)
+	shots = [
+		# name, position, yaw toward, hour, actions, wait, extra
+		["01_hamlet_morning", sp.origin, sp.origin - sp.basis.z * 50.0, 10.5, ["accelerate"], 3.0, ""],
+		["02_hamlet_services", sp.origin + sp.basis.z * 5.0, sp.origin - sp.basis.z * 30.0, 16.0, [], 1.5, "cam_far"],
+		["03_tagliamento_fog", gravel, deep, 7.2, ["accelerate"], 2.5, ""],
+		["04_river_crossing", deep - (deep - gravel).normalized() * 18.0, deep, 12.0, ["accelerate"], 2.2, "snorkel"],
+		["05_magredi_monolith", mono + Vector3(70, 0, 60), mono, 17.6, ["accelerate"], 2.0, ""],
+		["06_floating_rock", rock + Vector3(60, 0, 55), rock, 14.0, ["accelerate"], 1.6, ""],
+		["07_night_lights", sp.origin, sp.origin - sp.basis.z * 50.0, 22.5, ["accelerate"], 2.0, "lightbar"],
+		["08_pixel_off", mono + Vector3(70, 0, 60), mono, 17.6, ["accelerate"], 2.0, "nopixel"],
+		["09_garage", lm.workshop_zone.global_position, lm.workshop_zone.global_position + Vector3(1, 0, 0), 11.0, [], 1.0, "garage"],
+	]
+
+
+func _find(w: SliceWorld, s: int, near: Vector3) -> Vector3:
+	var best := INF
+	var out := near
+	for z in range(-1000, 1000, 5):
+		for x in range(-1000, 1000, 5):
+			if w.surface_at(x, z) == s:
+				var d := Vector2(x - near.x, z - near.z).length()
+				if d < best:
+					best = d
+					out = Vector3(x, 0, z)
+	return out
+
+
+func _physics_process(dt: float) -> bool:
+	if car == null:
+		car = game.car
+		if car == null:
+			return false
+		_setup_list()
+		_next()
+		return false
+	timer -= dt
+	if timer <= 0.0:
+		_capture()
+		_next()
+	return false
+
+
+func _next() -> void:
+	idx += 1
+	if idx >= shots.size():
+		quit()
+		return
+	var s: Array = shots[idx]
+	var w: SliceWorld = game.world
+	var pos: Vector3 = s[1]
+	var look: Vector3 = s[2]
+	var dir := (look - pos)
+	dir.y = 0.0
+	var yaw := atan2(-dir.x, -dir.z)
+	car.repair_all()
+	car.set_loadout("snorkel", s[6] == "snorkel")
+	car.set_loadout("light_bar", s[6] == "lightbar")
+	car.set_loadout("all_terrain", s[6] == "lightbar")
+	var st := car.get_state()
+	st.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, w.height_at(pos.x, pos.z) + 0.8, pos.z))
+	st.linear_velocity = Vector3.ZERO
+	st.angular_velocity = Vector3.ZERO
+	st.lights_on = s[6] == "lightbar"
+	st.condition = car.condition.to_dict()
+	st.loadout = car.loadout.to_dict()
+	car.set_state(st)
+	game.streamer.prime(pos)
+	game.time_weather.hours = s[3]
+	game.time_weather.paused = true
+	game.camera.snap()
+	game._set_pixel_mode(s[6] != "nopixel")
+	game.camera._preset = 1 if s[6] == "cam_far" else 0
+	car.lights_on = s[6] == "lightbar"
+	for a in ["accelerate", "brake", "steer_left", "steer_right"]:
+		if a in s[4]:
+			Input.action_press(a)
+		else:
+			Input.action_release(a)
+	if s[6] == "garage":
+		game.garage.open_panel.call_deferred()
+	else:
+		game.garage.visible = false
+	timer = s[5]
+
+
+func _capture() -> void:
+	var s: Array = shots[idx]
+	var img := root.get_texture().get_image()
+	img.save_png("%s/%s.png" % [out_dir, s[0]])
+	print("saved ", s[0])

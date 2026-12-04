@@ -26,7 +26,7 @@ func _initialize() -> void:
 		out_dir = args[0]
 	show_touch = "touch" in args
 	DirAccess.make_dir_recursive_absolute(out_dir)
-	main = load("res://scenes/main.tscn").instantiate()
+	main = load("res://scenes/test_track.tscn").instantiate()
 	root.add_child(main)
 
 

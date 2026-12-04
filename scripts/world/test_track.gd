@@ -106,7 +106,7 @@ func _build_circuit() -> void:
 		var v1: float = r1.d / road_width
 		_quad(st, l0, rr0, rr1, l1, r0.n, r1.n, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
 		# kerb walls (both edges)
-		for side in [-1.0, 1.0]:
+		for side: float in [-1.0, 1.0]:
 			var e0: Vector3 = r0.c + r0.a * hw * side
 			var e1: Vector3 = r1.c + r1.a * hw * side
 			var is_inner: bool = (e0 - r0.c).dot(-Vector3(r0.c.x, 0, r0.c.z)) > 0.0
@@ -118,7 +118,7 @@ func _build_circuit() -> void:
 			_quad(kerb, e0, e1, t1, t0, wn, wn, Vector2(v0, 0), Vector2(v1, 0), Vector2(v1, 1), Vector2(v0, 1))
 		# embankment skirts: solid, drivable slopes from the road edges to the
 		# ground, so nothing can get wedged under an elevated section
-		for side in [-1.0, 1.0]:
+		for side: float in [-1.0, 1.0]:
 			var e0: Vector3 = r0.c + r0.a * hw * side
 			var e1: Vector3 = r1.c + r1.a * hw * side
 			var o0: Vector3 = r0.a * side
@@ -312,7 +312,7 @@ func _build_ground() -> void:
 	add_child(body)
 	# boundary walls
 	var wall_mat := _mat(Color(0.3, 0.32, 0.36))
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		_add_static_box(Vector3(500, 4, 2), Vector3(0, 2, 230 * s), wall_mat)
 		_add_static_box(Vector3(2, 4, 460), Vector3(250 * s, 2, 0), wall_mat)
 
