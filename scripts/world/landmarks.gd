@@ -145,6 +145,9 @@ func _build_hamlet() -> void:
 
 
 func _static_box(parent: Node3D, size: Vector3, xf: Transform3D, mat: Material, collide := true) -> MeshInstance3D:
+	# buildings and other solid things keep crops 4 m away
+	if collide and world and size.x > 1.5 and size.z > 1.5:
+		world.clear_crops_around(xf.origin, xf.basis, size.x * 0.5, size.z * 0.5, 4.0)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size

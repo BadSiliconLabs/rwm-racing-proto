@@ -234,9 +234,9 @@ def crop_grid(ids, crop, theta_block, blocks, keep_out, spacing, n):
     t = np.where(same[sub], crop[sub], 0).astype(np.uint8)
     ang = (np.mod(theta_block[blocks[sub]], math.pi) / math.pi * 255.0).astype(np.uint8)
     shade = ((_hash(ids[sub], 17) % 256)).astype(np.uint8)
-    # no micro plots: drop canopy patches smaller than ~300 m² (75 cells of 4 m²)
+    # no micro plots: drop canopy patches smaller than 20 m²
     lab, nlab = ndimage.label(t > 0)
     if nlab:
         sizes = np.bincount(lab.ravel())
-        t = np.where(sizes[lab] * spacing * spacing < 300.0, 0, t).astype(np.uint8)
+        t = np.where(sizes[lab] * spacing * spacing < 20.0, 0, t).astype(np.uint8)
     return np.stack([t, ang, shade], axis=-1)

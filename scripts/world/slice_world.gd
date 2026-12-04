@@ -114,6 +114,24 @@ func trample(points: Array) -> Array[Vector2i]:
 	return changed
 
 
+## Remove crops within `margin` of a rotated box footprint (centre, basis, half size).
+func clear_crops_around(centre: Vector3, basis: Basis, half_x: float, half_z: float, margin: float) -> void:
+	if crop_grid.is_empty():
+		return
+	var r := Vector2(half_x + margin, half_z + margin).length()
+	var ax := basis.x.normalized()
+	var az := basis.z.normalized()
+	var i0 := clampi(int((centre.x - r + half) / spacing), 0, grid - 1)
+	var i1 := clampi(int((centre.x + r + half) / spacing) + 1, 0, grid - 1)
+	var k0 := clampi(int((centre.z - r + half) / spacing), 0, grid - 1)
+	var k1 := clampi(int((centre.z + r + half) / spacing) + 1, 0, grid - 1)
+	for iz in range(k0, k1 + 1):
+		for ix in range(i0, i1 + 1):
+			var p := Vector3((ix + 0.5) * spacing - half, 0, (iz + 0.5) * spacing - half) - Vector3(centre.x, 0, centre.z)
+			if absf(p.dot(ax)) <= half_x + margin and absf(p.dot(az)) <= half_z + margin:
+				crop_grid[(iz * grid + ix) * 3] = 0
+
+
 ## Extra rolling resistance (m/s²) from crops: maize pushes back most.
 func crop_drag_at(x: float, z: float) -> float:
 	if crop_grid.is_empty():
