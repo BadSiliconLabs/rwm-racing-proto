@@ -29,6 +29,11 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### Map editor: move tool, editor test
+- "Move edit": drag any hand edit (brush circle, added building or tree, a point of a drawn road,
+  a POI or a part spot); undoable. `tests/editor_test.gd` checks preview, pick, drag, erase, undo
+  and go-to-place.
+
 ### v0.10.0: petrol in the other towns
 - Petrol stations (canopy, pumps, kiosk, BENZINA) in Codroipo, Cordenons, Maniago and San Daniele
   del Friuli, beside the main road nearest each town centre, on the town side. Stop under any

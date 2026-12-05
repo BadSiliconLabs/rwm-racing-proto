@@ -203,6 +203,7 @@ godot --headless --path . -s res://tests/stream_test.gd   # chunk build times, f
 godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on the old racing test track
 godot --headless --path . -s res://tests/upgrades_test.gd # parts: placement, pickup, effects, save file
 godot --headless --path . -s res://tests/runs_test.gd     # timed runs: several routes, best times, ghosts
+xvfb-run godot --path . -s res://tests/editor_test.gd     # map editor: preview, move, erase, undo
 xvfb-run godot --path . -s res://tests/upgrade_shots.gd -- /tmp/shots   # car with parts, workshop, caches
 xvfb-run godot --path . -s res://tests/editor_shots.gd -- /tmp/shots    # map editor
 xvfb-run godot --path . -s res://tests/slice_screens.gd -- /tmp/shots

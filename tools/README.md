@@ -64,11 +64,12 @@ proper profiles, junctions and corridors, painted farmland gets fields and crops
 | Draw road, Remove road | new roads and tracks (points snap to existing roads), drop real ones |
 | Add building, Remove buildings | houses and sheds (Q/E rotate) |
 | Add tree, Remove trees | single trees, or clear an area |
-| Move POI | the hamlet (game start), the monolith, the floating rock |
+| Move POI | the hamlet (game start), the monoliths, the floating rock |
 | Place part | put an upgrade part's cache at a spot of your choice |
+| Move edit | drag any hand edit (brush circle, building, tree, road point, POI, part spot) |
 | Erase edit | delete any hand edit |
 
-Mouse wheel zooms, middle or right drag pans, `[` `]` (or Shift+wheel) change the brush. Ctrl+Z and
+"Go to place" jumps to a village by name. Mouse wheel zooms, middle or right drag pans, `[` `]` (or Shift+wheel) change the brush. Ctrl+Z and
 Ctrl+Shift+Z undo and redo, Ctrl+S saves, **F5 bakes** (runs the command above with the paths set in
 the panel), **F6 starts the game at the cursor** (`--spawn=x,z`, no save file involved).
 

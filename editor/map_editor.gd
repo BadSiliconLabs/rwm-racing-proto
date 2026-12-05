@@ -21,7 +21,7 @@ const TOOLS := [
 	["surface", "Paint ground"], ["water_add", "Add water"], ["water_remove", "Dry water"], ["crops", "Paint crops"],
 	["road_draw", "Draw road"], ["road_remove", "Remove road"], ["building_add", "Add building"],
 	["building_remove", "Remove buildings"], ["tree_add", "Add tree"], ["tree_remove", "Remove trees"],
-	["poi", "Move POI"], ["cache", "Place part"], ["erase", "Erase edit"],
+	["poi", "Move POI"], ["cache", "Place part"], ["move", "Move edit"], ["erase", "Erase edit"],
 ]
 const SURFACE_CHOICES := [[0, "Meadow / grass"], [4, "Farmland"], [3, "Magredi"], [2, "Gravel / shingle"], [7, "Woods"], [8, "Town"]]
 const CROP_CHOICES := [[1, "Maize"], [2, "Wheat"], [3, "Soy"], [4, "Bare soil"], [5, "Meadow"], [6, "Poplars"], [0, "No crop"]]
@@ -626,6 +626,8 @@ func set_tool(t: String) -> void:
 			cache_part = cache_part if cache_part in parts else parts[0]
 			_opt("Part", parts.map(func(a): return PartsCatalog.display_name(a)), parts.find(cache_part), func(idx): cache_part = parts[idx])
 			help.text = "Click to put the selected part there (otherwise its spot is picked automatically). Pink = placed by hand."
+		"move":
+			help.text = "Drag any hand edit: a brush circle, an added building or tree, a point of a drawn road, a POI or a part spot."
 		"erase":
 			help.text = "Click on any hand edit (circle, road, building, marker) to delete it."
 	_redraw()
@@ -647,6 +649,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_view_changed()
 		elif _painting:
 			_paint(false)
+		elif not _moving.is_empty() and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			_move_to(mouse_world)
 		_update_status()
 		overlay.queue_redraw()
 	elif event is InputEventMouseButton:
@@ -674,6 +678,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_painting = false
 				_stroke_last = Vector2.INF
+				if not _moving.is_empty():
+					if _moving[0] in ["caches", "pois"]:
+						_compute_caches()
+					_moving = []
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var k := event as InputEventKey
 		if k.ctrl_pressed and k.keycode == KEY_Z:
@@ -835,6 +843,10 @@ func _click() -> void:
 			_compute_caches()
 		"erase":
 			_erase_near(m)
+		"move":
+			_moving = _pick_edit(m)
+			if not _moving.is_empty():
+				_push_undo()
 	_redraw()
 
 
@@ -908,6 +920,58 @@ func _snap_to_road(p: Vector2) -> Vector2:
 				bd = d
 				best = pts[i]
 	return best
+
+
+## The hand edit nearest the mouse: [section, index or key, road point index or -1].
+func _pick_edit(m: Vector2) -> Array:
+	var tol := 12.0 / cam.zoom.x
+	var best_d := INF
+	var best: Array = []
+	for s in SECTIONS:
+		var arr: Array = edits[s]
+		for i in arr.size():
+			var b: Dictionary = arr[i]
+			if s == "roads_add":
+				for k in b.pts.size():
+					var d := m.distance_to(Vector2(b.pts[k][0], b.pts[k][1]))
+					if d < tol and d < best_d:
+						best_d = d
+						best = [s, i, k]
+			else:
+				var d := m.distance_to(Vector2(b.x, b.z))
+				if b.has("r"):
+					d = maxf(0.0, d - float(b.r) * 0.5)
+				if d < tol + (float(b.get("r", 0.0)) * 0.5 if b.has("r") else 0.0) and d < best_d:
+					best_d = d
+					best = [s, i, -1]
+	for dict_name in ["pois", "caches"]:
+		for k in edits[dict_name]:
+			var d := m.distance_to(Vector2(edits[dict_name][k].x, edits[dict_name][k].z))
+			if d < tol and d < best_d:
+				best_d = d
+				best = [dict_name, k, -1]
+	return best
+
+
+var _moving: Array = []
+
+
+func _move_to(m: Vector2) -> void:
+	if _moving.is_empty():
+		return
+	var sec: String = _moving[0]
+	var x := _r(m.x)
+	var z := _r(m.y)
+	if sec == "roads_add":
+		edits.roads_add[_moving[1]].pts[_moving[2]] = [x, z]
+	elif sec in ["pois", "caches"]:
+		edits[sec][_moving[1]] = {"x": x, "z": z}
+	else:
+		edits[sec][_moving[1]].x = x
+		edits[sec][_moving[1]].z = z
+	if sec == "terrain":
+		_rebuild_preview()
+	_redraw()
 
 
 func _erase_near(m: Vector2) -> void:
