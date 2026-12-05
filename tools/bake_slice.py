@@ -57,6 +57,8 @@ def set_size(k):
     S = 2048 * k
 VSCALE = 4.0                # vertical compression
 RELIEF = 0.55               # extra compression of local relief (hills, terraces)
+MOUNTAIN = 0.4              # compression of heights above the local valley floor (hills, Prealps)
+MOUNTAIN_KNEE = 3.0         # game metres above the floor before that starts (the plain stays as is)
 
 SURFACES = {                # id: (name, rgb)
     0: ("grass", (104, 134, 74)),
@@ -366,6 +368,13 @@ def base_terrain(h_real, lc, wet, rng):
     # steeper than reality. Keep the broad shape of the land, soften local relief.
     broad = ndimage.gaussian_filter(h, 25.0)
     h = broad + (h - broad) * RELIEF
+    # Hills and mountains: compress the height above the local valley floor
+    # (the plain and the valley bottoms keep theirs), so a real 8% mountain
+    # road doesn't come out at 20% at this scale.
+    floor = ndimage.gaussian_filter(ndimage.minimum_filter(h, size=301), 60.0)
+    floor = np.minimum(floor, h)
+    excess = h - floor
+    h = floor + np.where(excess > MOUNTAIN_KNEE, MOUNTAIN_KNEE + (excess - MOUNTAIN_KNEE) * MOUNTAIN, excess)
     town = downsample_mask(lc == 8)
     woods = downsample_mask(lc == 7)
     # the DEM is a surface model: remove buildings and canopy, then light overall cleanup
@@ -591,6 +600,11 @@ def main():
     for group, (sd, gx, gy) in ((chains, (sd_r, gx_r, gy_r)), (track_chains, (sd_t, gx_t, gy_t))):
         for c in group:
             if len(c["pts"]) < 2:
+                continue
+            n_before = len(c["pts"])
+            c["pts"] = net.resample(net.smooth_line(net.remove_loops(c["pts"], c["width"]), 1.0), 2.0) if n_before > 6 else c["pts"]
+            stats["loops"] = stats.get("loops", 0) + int(len(c["pts"]) < n_before - 3)
+            if len(c["pts"]) < 3:
                 continue
             # crossings again on the final (trimmed) line
             d = net.sample(sd, c["pts"][:, 0], c["pts"][:, 1], SPACING)

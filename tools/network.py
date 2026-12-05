@@ -833,3 +833,36 @@ def apply_corridors(h, chains, wet, spacing, n, junction_shapes=()):
     # under the road itself the ground is never above the road (only lowered)
     out = np.where(footprint, np.minimum(out, foot_h - 0.06), out)
     return out, d_out
+
+
+def remove_loops(pts, width, max_ahead=60):
+    """Cut spikes and small loops where a line comes back over itself within
+    its own width (left over from roundabouts and link roads at 1:10). Real
+    hairpins whose legs stay a road-width apart are kept. Ends are kept."""
+    p = [np.asarray(q, np.float64) for q in pts]
+    lim = 0.6 * width
+    changed = True
+    while changed and len(p) > 3:
+        changed = False
+        seg = np.r_[0.0, np.cumsum([np.hypot(*(p[k + 1] - p[k])) for k in range(len(p) - 1)])]
+        for i in range(len(p) - 2):
+            for j in range(min(len(p) - 1, i + max_ahead), i + 1, -1):
+                d = float(np.hypot(*(p[j] - p[i])))
+                if d < lim and seg[j] - seg[i] > 2.5 * d + 3.0:
+                    p = p[:i + 1] + p[j:]
+                    changed = True
+                    break
+            if changed:
+                break
+    # then any reversal sharper than 100 degrees: drop the corner point
+    changed = True
+    while changed and len(p) > 3:
+        changed = False
+        for k in range(1, len(p) - 1):
+            a, b = p[k] - p[k - 1], p[k + 1] - p[k]
+            na, nb = np.hypot(*a), np.hypot(*b)
+            if na > 1e-6 and nb > 1e-6 and np.dot(a, b) / (na * nb) < math.cos(math.radians(100)):
+                del p[k]
+                changed = True
+                break
+    return np.array(p)

@@ -4,6 +4,15 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.2: gentler mountains, cleaner roads
+- Hills and the Prealps are compressed above the local valley floor (×0.4 above 3 m; the plain
+  and valley bottoms keep their heights). Road samples steeper than 20%: 444 → 67, steepest 87% → 39%.
+  Highest point 472 → 275 game m.
+- Roads that come back over themselves within their own width (leftovers of roundabouts and link
+  roads) are cut, and reversals sharper than 100° are removed: no self-overlapping road remains.
+- Known: in the new areas a few side roads end in a short hook ~15 m before the road they should
+  join (e.g. x 1160, z 1600); the road-ride autopilot runs off there at 80 km/h.
+
 ### v0.9.1: pause menu
 - Esc, gamepad Start or the new MENU touch button opens a pause menu: back to driving, pixel
   look, tilt steering, master / engine / radio volume (kept in `user://settings.cfg`), tow back

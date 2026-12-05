@@ -30,7 +30,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [x] Map grown to 40 × 40 km real (4 × 4 km in game) around the first slice (v0.9)
 - [x] Map editor for hand edits on top of the real data (v0.9)
 - [ ] Full OpenStreetMap import of roads and rivers for the whole region
-- [ ] Hand-tuning of the height compression (about 1:3–1:4) at key places: Carso edge, mountains
+- [x] Mountain compression above the valley floor (v0.9.2)
+- [ ] Hand-tuning of the height compression at key places (Carso edge); the map editor's terrain brushes can do it locally
+- [ ] Side roads that stop ~15 m short of the road they meet in the new areas (junction joining)
 - [ ] Credits screen with OpenStreetMap / elevation data attribution
 
 ## Supernatural layer
