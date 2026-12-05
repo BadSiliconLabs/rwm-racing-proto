@@ -56,6 +56,15 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(p.x, p.z - s), Vector2(p.x + s, p.z), Vector2(p.x, p.z + s), Vector2(p.x - s, p.z)]), c)
 			_label(Vector2(p.x, p.z), PartsCatalog.display_name(part), c, 12)
 	if L.pois:
+		for t in ed.meta.get("towns", []):
+			if t.k == "hamlet" and zoom < 0.6:
+				continue
+			var tp := Vector2(t.x, t.z)
+			draw_circle(tp, px(2.5), Color(0.1, 0.08, 0.05))
+			_label(tp, str(t.name), Color(1, 0.95, 0.8), 13 if t.k == "town" else 11)
+			if t.has("sign"):
+				var sg: Array = t.sign
+				draw_rect(Rect2(Vector2(sg[0], sg[1]) - Vector2.ONE * px(3), Vector2.ONE * px(6)), Color(1, 1, 1))
 		for name in ed.meta.pois:
 			var q: Dictionary = ed.meta.pois[name]
 			var pos := Vector2(q.x, q.z)

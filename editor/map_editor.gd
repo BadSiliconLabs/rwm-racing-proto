@@ -183,7 +183,8 @@ func load_edits() -> void:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(EDITS_PATH))
 		if typeof(d) == TYPE_DICTIONARY:
 			for k in d:
-				edits[k] = d[k]
+				if edits.has(k) and typeof(d[k]) == typeof(edits[k]):
+					edits[k] = d[k]
 	dirty = false
 
 
@@ -203,7 +204,8 @@ func save_edits() -> void:
 func _edit_count() -> int:
 	var n := 0
 	for k in edits:
-		n += edits[k].size()
+		if edits[k] is Array or edits[k] is Dictionary:
+			n += edits[k].size()
 	return n
 
 
@@ -465,6 +467,10 @@ func _build_ui() -> void:
 		c.button_pressed = layers[k]
 		c.toggled.connect(func(on): layers[k] = on; _redraw())
 		lg.add_child(c)
+	var go := LineEdit.new()
+	go.placeholder_text = "Go to place… (type a village, Enter)"
+	go.text_submitted.connect(func(q): _goto_place(q); go.release_focus())
+	v.add_child(go)
 	var vm := OptionButton.new()
 	for m in VIEW_MODES:
 		vm.add_item(m)
@@ -742,6 +748,32 @@ func _fit_view() -> void:
 	cam.zoom = Vector2(z, z)
 	cam.position = Vector2.ZERO
 	_view_changed()
+
+
+func _goto_place(q: String) -> void:
+	q = q.strip_edges().to_lower()
+	if q == "":
+		return
+	var best = null
+	for t in meta.get("towns", []):
+		var n := str(t.name).to_lower()
+		if n == q:
+			best = t
+			break
+		if best == null and n.begins_with(q):
+			best = t
+	if best == null:
+		for t in meta.get("towns", []):
+			if q in str(t.name).to_lower():
+				best = t
+				break
+	if best == null:
+		_msg("No place called \"%s\"." % q)
+		return
+	cam.position = Vector2(best.x, best.z)
+	cam.zoom = Vector2(2.0, 2.0)
+	_view_changed()
+	_msg("%s (%s)" % [best.name, best.k])
 
 
 func _view_centre() -> Vector2:

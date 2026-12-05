@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### Map editor: place names, go to place
+- The editor shows town, village and hamlet names (and where each town sign stands), and a
+  "Go to place" box jumps to any village by name. Fixed: loading an edits file with its version
+  field broke the edit counter.
+
 ### v0.9.8: real place names
 - 393 towns, villages and hamlets from OpenStreetMap (`places_40km.json`). The paper map writes
   their names (towns and villages at full view, hamlets too when zoomed; names that would overlap
