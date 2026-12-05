@@ -7,12 +7,16 @@ signal setting_changed(key: String, value: Variant)
 signal action(name: String)
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"pixel": true, "tilt": false, "master": 0.9, "engine": 0.8, "radio": 0.7, "touch": -1}
+const DEFAULTS := {"pixel": true, "tilt": false, "master": 0.9, "engine": 0.8, "radio": 0.7, "touch": -1, "detail": 1}
+const DETAIL_NAMES := ["Low (older phones)", "Normal", "High (desktop)"]
+
+const CREDITS := "Orsetto, a driving game in a scaled-down Friuli.\n\nMap data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.\n\nMade with the Godot Engine (MIT licence), Jolt Physics."
 
 var cfg := ConfigFile.new()
 var _confirm_reset := false
 var _reset_btn: Button
 var _box: VBoxContainer
+var _scroll: ScrollContainer
 
 
 static func load_settings() -> Dictionary:
@@ -34,10 +38,13 @@ func _ready() -> void:
 	sb.set_border_width_all(3)
 	sb.set_content_margin_all(20)
 	add_theme_stylebox_override("panel", sb)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
 	_box = VBoxContainer.new()
-	_box.add_theme_constant_override("separation", 10)
+	_box.add_theme_constant_override("separation", 6)
 	_box.custom_minimum_size = Vector2(420, 0)
-	add_child(_box)
+	_scroll.add_child(_box)
 	var title := Label.new()
 	title.text = "PAUSA"
 	title.add_theme_font_size_override("font_size", 30)
@@ -46,12 +53,37 @@ func _ready() -> void:
 	_button("Back to driving", func(): close())
 	_toggle("Pixel look", "pixel")
 	_toggle("Tilt steering (phone)", "tilt")
+	var dh := HBoxContainer.new()
+	var dl := Label.new()
+	dl.text = "Detail"
+	dl.custom_minimum_size = Vector2(110, 0)
+	dl.add_theme_font_size_override("font_size", 18)
+	dh.add_child(dl)
+	var opt := OptionButton.new()
+	for n in DETAIL_NAMES:
+		opt.add_item(n)
+	opt.selected = int(_value("detail"))
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.custom_minimum_size = Vector2(0, 44)
+	opt.add_theme_font_size_override("font_size", 17)
+	opt.item_selected.connect(func(i): _store("detail", i))
+	dh.add_child(opt)
+	_box.add_child(dh)
 	_slider("Volume", "master")
 	_slider("Engine", "engine")
 	_slider("Radio", "radio")
 	_button("Tow me back to Spilimbergo", func(): action.emit("home"); close())
 	_reset_btn = _button("Start over (forget found parts)", _reset_pressed)
 	_reset_btn.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+	var credits := Label.new()
+	credits.text = CREDITS
+	credits.autowrap_mode = TextServer.AUTOWRAP_WORD
+	credits.custom_minimum_size = Vector2(420, 0)
+	credits.add_theme_font_size_override("font_size", 13)
+	credits.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	credits.visible = false
+	_button("Credits", func(): credits.visible = not credits.visible; _fit.call_deferred())
+	_box.add_child(credits)
 	if not OS.has_feature("mobile"):
 		_button("Quit", func(): action.emit("quit"))
 
@@ -69,7 +101,7 @@ func _store(key: String, v: Variant) -> void:
 func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, 52)
+	b.custom_minimum_size = Vector2(0, 44)
 	b.add_theme_font_size_override("font_size", 19)
 	b.pressed.connect(cb)
 	_box.add_child(b)
@@ -80,7 +112,7 @@ func _toggle(text: String, key: String) -> void:
 	var c := CheckButton.new()
 	c.text = text
 	c.button_pressed = bool(_value(key))
-	c.custom_minimum_size = Vector2(0, 46)
+	c.custom_minimum_size = Vector2(0, 40)
 	c.add_theme_font_size_override("font_size", 18)
 	c.toggled.connect(func(on): _store(key, on))
 	_box.add_child(c)
@@ -127,9 +159,17 @@ func open() -> void:
 	_confirm_reset = false
 	_reset_btn.text = "Start over (forget found parts)"
 	get_tree().paused = true
-	reset_size()
-	position = (get_viewport_rect().size - size) * 0.5
+	_fit()
 	(_box.get_child(1) as Button).grab_focus()
+
+
+## Size to the content, but never taller than the screen (then it scrolls).
+func _fit() -> void:
+	var want := _box.get_combined_minimum_size()
+	var vp := get_viewport_rect().size
+	_scroll.custom_minimum_size = Vector2(want.x + 12.0, minf(want.y, vp.y - 80.0))
+	reset_size()
+	position = (vp - size) * 0.5
 
 
 func close() -> void:

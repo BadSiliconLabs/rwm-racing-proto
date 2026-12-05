@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.7: detail setting, credits
+- Pause menu: Detail (low / normal / high: view distance, tree and crop rings, sun shadows off on
+  low) for older phones; Credits (map and elevation attribution, engine); the menu scrolls when
+  taller than the screen.
+
 ### v0.9.6: many routes, remembered discoveries
 - Timed runs: up to 12 routes at once, each with START n / FINISH n flags, its own best time and
   ghost. Driving into any start circle arms that route; FLAG twice there deletes it. The map

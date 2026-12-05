@@ -311,6 +311,18 @@ func _apply_setting(key: String, v: Variant) -> void:
 		"radio":
 			if radio:
 				radio.volume_db = -9.0 + linear_to_db(maxf(float(v), 0.001))
+		"detail":
+			# 0 low: shorter view, fewer trees and crops in 3D, no sun shadows
+			var d := clampi(int(v), 0, 2)
+			streamer.visible_rings = [4, 5, 7][d]
+			streamer.tree_rings = [2, 3, 4][d]
+			streamer.crop_rings = [1, 2, 3][d]
+			camera.far = [620.0, 900.0, 1250.0][d]
+			var sun := time_weather.get_node_or_null("Sun") as DirectionalLight3D
+			if sun == null:
+				sun = time_weather.get("_sun") as DirectionalLight3D
+			if sun:
+				sun.shadow_enabled = d > 0
 
 
 func _on_menu_action(what: String) -> void:

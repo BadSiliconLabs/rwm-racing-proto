@@ -34,7 +34,7 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] Hand-tuning of the height compression at key places (Carso edge); the map editor's terrain brushes can do it locally
 - [ ] 14 road ends still stop short of the road they meet (water in between, or the end curls away);
       fix by hand in the map editor (Draw road from the end to the road) or improve `connect_dead_ends`
-- [ ] Credits screen with OpenStreetMap / elevation data attribution
+- [x] Credits in the pause menu (v0.9.7)
 
 ## Supernatural layer
 
@@ -95,7 +95,8 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [x] Saving and loading: automatic, the car is saved where it stands (v0.8)
 - [x] Upgrade acquisition: parts are found in the world (wrecks, sheds, tarps), no money (v0.8)
 - [x] Pause menu with settings: pixel look, tilt steering, volumes, tow home, start over (v0.9.1)
-- [ ] More settings: graphics quality / render scale, control remapping
+- [x] Detail setting (v0.9.7)
+- [ ] More settings: render scale, control remapping
 
 ## Audio
 
