@@ -228,12 +228,12 @@ func _physics_process(dt: float) -> void:
 	if _autosave > 30.0:
 		_autosave = 0.0
 		save_game()
-	# crops give way under the car: its underside, plus where it will be in
-	# ~0.35 s, so the lane is already open when the car gets there
+	# crops give way under the car: its underside, plus a short look ahead
+	# (~0.1 s) to hide the tile rebuild, without bending them visibly early
 	var v := car.linear_velocity
 	if v.length() > 0.6:
 		var xf := car.global_transform
-		var ahead := Vector3(v.x, 0, v.z) * 0.35
+		var ahead := Vector3(v.x, 0, v.z) * 0.1
 		var pts := []
 		for lx: float in [-0.7, 0.0, 0.7]:
 			for lz: float in [-1.6, -0.5, 0.6, 1.6]:

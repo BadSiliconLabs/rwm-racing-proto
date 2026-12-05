@@ -677,6 +677,17 @@ def main():
 
     print("terrain + rivers...")
     h = ed.apply_terrain(base_terrain(h_real, lc, wet, rng), edits, S, SPACING)
+    # no fields on the hillsides and mountains: steep or high above the valley
+    # floor, farmland becomes meadow (it may still be mown, never cropped)
+    hs = ndimage.gaussian_filter(h, 2.0)
+    gzz, gxx = np.gradient(hs, SPACING)
+    slope = np.hypot(gxx, gzz)
+    excess = h - ndimage.gaussian_filter(ndimage.minimum_filter(h, size=301), 60.0)
+    hilly = ndimage.binary_dilation((slope > 0.12) | (excess > 18.0), iterations=3)
+    idx_s = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
+    hilly_s = hilly[np.ix_(idx_s, idx_s)]
+    print(f"  farmland on hills turned to meadow: {int(((lc == 4) & hilly_s).sum()) / 1e6:.2f} km²")
+    lc = np.where((lc == 4) & hilly_s, 0, lc).astype(np.uint8)
     h, level_ext, dist_in = net.carve_rivers(h, wet, SPACING, N)
 
     print("road network...")

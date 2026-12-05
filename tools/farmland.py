@@ -32,8 +32,10 @@ def make_cadastre(lc, separators, rng):
     jitter = rng.normal(0.0, math.radians(9.0), size=nb + 1)
     skew = rng.random(nb + 1) < 0.25
     theta = np.where(skew, rng.uniform(0, math.pi, nb + 1), base + jitter).astype(np.float32)
-    width = rng.uniform(14.0, 38.0, nb + 1).astype(np.float32)
-    length = rng.uniform(55.0, 190.0, nb + 1).astype(np.float32)
+    # strips a bit wider than they are long-ish: real Friulian fields at this
+    # scale read as broad patches, not ribbons (aspect about 1.3 to 3)
+    width = rng.uniform(30.0, 62.0, nb + 1).astype(np.float32)
+    length = width * rng.uniform(1.3, 3.0, nb + 1).astype(np.float32)
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
     th = theta[blocks]
     c, s = np.cos(th), np.sin(th)
@@ -54,12 +56,29 @@ def make_cadastre(lc, separators, rng):
     # strips are sometimes split lengthwise into two narrower fields
     cut = np.floor((vw + off) / length[blocks]).astype(np.int64)
     ids = np.where(land, strip_key * 1009 + cut + 1, 0)
+    ids = merge_small_parcels(ids, blocks, min_area=900)
     # crop per parcel
     hsh = _hash(ids, 11) % 1000
     crop = np.select([hsh < 330, hsh < 570, hsh < 760, hsh < 880, hsh < 935], [1, 2, 3, 4, 5], default=6)
     crop = np.where(lc == 0, 5, crop)           # mapped meadows stay meadows
     crop = np.where(land, crop, 0).astype(np.uint8)
     return ids, crop, u, v, theta, blocks, strip_key
+
+
+def merge_small_parcels(ids, blocks, min_area=900):
+    """Slivers and offcuts (parcels under `min_area` m²) join the neighbouring
+    parcel of the same block, so there are no tiny fields."""
+    for _ in range(3):
+        pid, inv, counts = np.unique(ids, return_inverse=True, return_counts=True)
+        small = (counts[inv.reshape(ids.shape)] < min_area) & (ids > 0)
+        if not small.any():
+            break
+        keep = (ids > 0) & ~small
+        _, (ir, ic) = ndimage.distance_transform_edt(~keep, return_indices=True)
+        near = ids[ir, ic]
+        same_block = blocks[ir, ic] == blocks
+        ids = np.where(small & same_block & (near > 0), near, ids)
+    return ids
 
 
 def fossi(ids, strip_key, lc, chains, road_clear, rng, S):

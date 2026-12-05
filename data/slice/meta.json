@@ -28,18 +28,18 @@
     "9": "track"
   },
   "surface_pixels": {
-    "grass": 367747,
+    "grass": 926123,
     "asphalt": 463504,
-    "gravel": 548116,
-    "magredi": 650911,
-    "field": 9018288,
-    "water": 725843,
-    "deep_water": 414297,
-    "woods": 4106600,
-    "town": 412928,
+    "gravel": 548290,
+    "magredi": 651330,
+    "field": 8676609,
+    "water": 549240,
+    "deep_water": 413091,
+    "woods": 4066613,
+    "town": 413434,
     "track": 68982
   },
-  "trees": 73803,
+  "trees": 72241,
   "roads": 660,
   "junctions": 96,
   "bridges": 59,
@@ -73,9 +73,9 @@
       "y": 8.493002522328714
     },
     "monolith_fields": {
-      "x": -1226.0,
-      "z": -1202.0,
-      "y": 91.31571813145324
+      "x": 1518.0,
+      "z": 806.0,
+      "y": 19.06041149407497
     }
   },
   "caches": {},

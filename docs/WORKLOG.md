@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.10.2**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.10.3**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,15 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.10.3: better fields, cleaner flattening
+- Fields are broad patches instead of ribbons: strips 30–62 m wide and 1.3–3 times as long, and
+  slivers under 900 m² join their neighbour in the same block (17,018 → 12,318 parcels).
+- No crops on hillsides or mountains: farmland that is steep (over 12% in game) or more than 18 m
+  above the local valley floor becomes meadow (0.63 km²).
+- Crops bend later: the look-ahead under the car went from 0.35 s to 0.1 s.
+- The flattened crop now reaches one cell (2 m) under the standing crop next to it, so no bare
+  strip opens between the two.
 
 ### v0.10.2: the numbers station listens
 - On 104.7 the numbers station's fragments shift with each strange place you find ("... two of

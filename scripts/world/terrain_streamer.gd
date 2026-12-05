@@ -531,16 +531,34 @@ func _crop_tile_arrays(cc: Vector2i, tile_q: int) -> Array:
 		var ht: float = CROP_BENT.get(t, 0.0) if flat else CROP_HEIGHT.get(t, 0.6)
 		if ht <= 0.01:
 			continue
-		# corner field: share of the 4 surrounding cells in this state, then a light blur
+		# which cells this layer covers. The flattened layer also reaches a cell
+		# under the standing crop next to it: it is lower, so it stays hidden
+		# there, and no bare strip opens between the two.
+		var mem := PackedByteArray()
+		mem.resize(n * n)
+		for i in n * n:
+			mem[i] = 1 if state[i] == sid else 0
+		if flat:
+			var standing := sid - 1
+			for z in range(1, n - 1):
+				for x in range(1, n - 1):
+					var i := z * n + x
+					if state[i] != standing:
+						continue
+					for o in [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]:
+						if state[i + o] == sid:
+							mem[i] = 1
+							break
+		# corner field: share of the 4 surrounding cells in this layer, then a light blur
 		var f := PackedFloat32Array()
 		f.resize(cn * cn)
 		for z in range(1, n):
 			for x in range(1, n):
 				var c := 0
-				c += int(state[(z - 1) * n + x - 1] == sid)
-				c += int(state[(z - 1) * n + x] == sid)
-				c += int(state[z * n + x - 1] == sid)
-				c += int(state[z * n + x] == sid)
+				c += mem[(z - 1) * n + x - 1]
+				c += mem[(z - 1) * n + x]
+				c += mem[z * n + x - 1]
+				c += mem[z * n + x]
 				f[z * cn + x] = c * 0.25
 		var fb := f.duplicate()
 		for z in range(1, cn - 1):
@@ -573,7 +591,7 @@ func _crop_tile_arrays(cc: Vector2i, tile_q: int) -> Array:
 					continue
 				var wx := (cx0 + x) * sp - half
 				var wz := (cz0 + z) * sp - half
-				if v0 >= 0.5 and v1 >= 0.5 and v2 >= 0.5 and v3 >= 0.5 and state[z * n + x] == sid:
+				if v0 >= 0.5 and v1 >= 0.5 and v2 >= 0.5 and v3 >= 0.5 and mem[z * n + x] == 1:
 					# fast path: fully inside the field, a plain quad on the grid heights
 					var gx := clampi(cx0 + x, 0, gmax - 1)
 					var gz := clampi(cz0 + z, 0, gmax - 1)
@@ -611,9 +629,9 @@ func _crop_tile_arrays(cc: Vector2i, tile_q: int) -> Array:
 				# per-cell look: from this cell if it is in the state, else a neighbour that is
 				var ci := z * n + x
 				var ref := ci
-				if state[ci] != sid:
+				if mem[ci] != 1:
 					for o in [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]:
-						if ci + o >= 0 and ci + o < n * n and state[ci + o] == sid:
+						if ci + o >= 0 and ci + o < n * n and mem[ci + o] == 1:
 							ref = ci + o
 							break
 				var col := Color(shade[ref], shade[ref], shade[ref])
