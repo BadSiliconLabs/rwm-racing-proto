@@ -535,6 +535,35 @@ def find_pois(surf, h, quarries, road_d=None):
     return pois
 
 
+def petrol_spots(chains, towns):
+    """A petrol station in every town (not village) except Spilimbergo, beside
+    the main road nearest its centre. Stored on the town: pump = [x, z, along
+    x, along z, side x, side z]; returns the positions."""
+    road = [c for c in chains if c["kind"] != "track" and len(c["pts"]) > 8]
+    if not road:
+        return []
+    P = np.concatenate([c["pts"][3:-3] for c in road])
+    T = np.concatenate([np.gradient(c["pts"], axis=0)[3:-3] for c in road])
+    W = np.concatenate([np.full(len(c["pts"]) - 6, c["width"]) for c in road])
+    out = []
+    for t in towns:
+        if t["k"] != "town" or t["name"] == "Spilimbergo":
+            continue
+        c = np.array([t["x"] + S / 2, t["z"] + S / 2])
+        d = np.hypot(*(P - c).T)
+        i = int(np.argmin(d))
+        if d[i] > 250.0:
+            continue
+        a = T[i] / (np.hypot(*T[i]) + 1e-9)
+        side = np.array([-a[1], a[0]])
+        if side @ (c - P[i]) < 0:          # build on the town side of the road
+            side = -side
+        at = P[i] + side * (W[i] * 0.5 + 8.5)
+        t["pump"] = [round(float(at[0] - S / 2), 1), round(float(at[1] - S / 2), 1), round(float(a[0]), 3), round(float(a[1]), 3), round(float(side[0]), 3), round(float(side[1]), 3)]
+        out.append((float(at[0] - S / 2), float(at[1] - S / 2)))
+    return out
+
+
 def direction_signs(chains, clusters, node_h, towns):
     """At each junction, on each main road leaving it: a small sign naming the
     village that road leads to (the named place nearest the road within its
@@ -828,6 +857,11 @@ def main():
     shed_m = bld.footprint_mask([b for b in buildings if b["k"] == 1], S)
     col[roofs & ~shed_m] = (150, 82, 62)
     col[shed_m] = (128, 130, 132)
+    towns = load_places(args)
+    pumps = petrol_spots(all_chains, towns)
+    for q in pumps:
+        buildings = [b for b in buildings if math.hypot(b["x"] - q[0], b["z"] - q[1]) > 16.0]
+    print(f"  {len(pumps)} petrol stations in other towns")
     json.dump(buildings, open(os.path.join(args.out, "buildings.json"), "w"), separators=(",", ":"))
     trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s | bld.footprint_mask(buildings, S, margin=3.0))
     trees = ed.apply_trees(trees, edits)
@@ -835,7 +869,9 @@ def main():
     for key, p_ in pois.items():
         if key.startswith("monolith") and len(trees):
             trees = trees[np.hypot(trees[:, 0] - p_["x"], trees[:, 1] - p_["z"]) > 16.0]
-    towns = load_places(args)
+    for q in pumps:
+        if len(trees):
+            trees = trees[np.hypot(trees[:, 0] - q[0], trees[:, 1] - q[1]) > 13.0]
     # where each town / village sign stands: on the main road ~45 m from the centre,
     # beside the carriageway, facing the traffic heading in
     road_pts = [(c["pts"], c["width"]) for c in all_chains if c["kind"] != "track" and len(c["pts"]) > 6]

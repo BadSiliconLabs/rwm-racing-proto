@@ -99,7 +99,10 @@ func _draw() -> void:
 	var ink := Color(0.22, 0.16, 0.1)
 	# hamlet services (only legible when zoomed in)
 	if zoomed:
-		_label(font, _to_screen(landmarks.fuel_zone.global_position.x, landmarks.fuel_zone.global_position.z, view, dst), "BENZINA", ink)
+		for fz in landmarks.fuel_zones:
+			var fp := _to_screen(fz.global_position.x, fz.global_position.z, view, dst)
+			if dst.has_point(fp):
+				_label(font, fp, "BENZINA", ink)
 		_label(font, _to_screen(landmarks.workshop_zone.global_position.x, landmarks.workshop_zone.global_position.z, view, dst), "OFFICINA", ink)
 	# villages and towns (hamlets only when zoomed in); a name that would overlap
 	# one already written is left out, like on a real road map

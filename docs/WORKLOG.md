@@ -4,6 +4,12 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.10.0: petrol in the other towns
+- Petrol stations (canopy, pumps, kiosk, BENZINA) in Codroipo, Cordenons, Maniago and San Daniele
+  del Friuli, beside the main road nearest each town centre, on the town side. Stop under any
+  canopy to refuel; the map marks each one when zoomed in. Houses, trees and crops are cleared
+  around them by the bake / at load.
+
 ### v0.9.9: direction signs
 - 129 small white signs on the main roads leaving junctions, naming the village that road leads
   to (the nearest town or village along its first 600 m, never the one you're in) and the real

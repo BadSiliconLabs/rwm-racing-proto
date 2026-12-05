@@ -4,7 +4,8 @@ class_name Landmarks
 extends Node3D
 
 var world: SliceWorld
-var fuel_zone: Area3D
+var fuel_zone: Area3D                  ## Spilimbergo's
+var fuel_zones: Array[Area3D] = []     ## every petrol station on the map
 var workshop_zone: Area3D
 var monolith_pos := Vector3.ZERO
 ## Every strange place (monoliths, the floating rock): poi key -> position.
@@ -36,6 +37,12 @@ func build(w: SliceWorld) -> void:
 	strange_places["floating_rock"] = floating_rock_pos
 	_build_town_signs()
 	_build_direction_signs()
+	for t in world.meta.get("towns", []):
+		if t.has("pump"):
+			var q: Array = t.pump
+			var pos := Vector3(q[0], 0, q[1])
+			world.clear_crops_around(pos, Basis.IDENTITY, 12.0, 12.0, 2.0)
+			_petrol_station(pos, Vector3(q[2], 0, q[3]), Vector3(q[4], 0, q[5]))
 
 
 func _process(dt: float) -> void:
@@ -281,7 +288,10 @@ func _petrol_station(pos: Vector3, along: Vector3, side: Vector3) -> void:
 	var kiosk := pos + side * 9.0
 	_static_box(self, Vector3(5, 3, 6), Transform3D(b, Vector3(kiosk.x, g + 1.5, kiosk.z)), white)
 	_label(Vector3(pos.x, g + 5.6, pos.z), "BENZINA", b, 1.4, Color(0.1, 0.1, 0.1))
-	fuel_zone = _zone(Vector3(pos.x, g + 1.0, pos.z), Vector3(10, 4, 13), b, "fuel")
+	var z := _zone(Vector3(pos.x, g + 1.0, pos.z), Vector3(10, 4, 13), b, "fuel")
+	fuel_zones.append(z)
+	if fuel_zone == null:
+		fuel_zone = z
 
 
 func _workshop(pos: Vector3, along: Vector3, side: Vector3) -> void:

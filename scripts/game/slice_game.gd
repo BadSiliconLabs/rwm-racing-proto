@@ -243,7 +243,12 @@ func _physics_process(dt: float) -> void:
 		streamer.trample(pts)
 	var slow := car.linear_velocity.length() < 2.0
 	# petrol station: stop under the canopy to refuel
-	if landmarks.fuel_zone.overlaps_body(car) and slow:
+	var at_pump := false
+	for z in landmarks.fuel_zones:
+		if z.overlaps_body(car):
+			at_pump = true
+			break
+	if at_pump and slow:
 		var before := car.condition.fuel
 		car.refuel(3.0 * dt)
 		_fuel_msg_timer -= dt
