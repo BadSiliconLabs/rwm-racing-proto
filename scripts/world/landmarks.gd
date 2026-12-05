@@ -35,6 +35,7 @@ func build(w: SliceWorld) -> void:
 	_build_floating_rock()
 	strange_places["floating_rock"] = floating_rock_pos
 	_build_town_signs()
+	_build_direction_signs()
 
 
 func _process(dt: float) -> void:
@@ -347,6 +348,25 @@ func _sign_black() -> StandardMaterial3D:
 func _sign_white() -> StandardMaterial3D:
 	_sign_black()
 	return _sign_mats[1]
+
+
+## Small white direction signs on the roads leaving each junction: the
+## village that way and its distance (real km), readable from the junction.
+func _build_direction_signs() -> void:
+	var post := _mat(Color(0.5, 0.5, 0.5))
+	for d in world.meta.get("direction_signs", []):
+		var text := str(d.text).to_upper()
+		var w := maxf(1.6, 0.27 * text.length() + 0.3)
+		var pos := Vector3(d.x, 0, d.z)
+		var g := _ground(pos.x, pos.z)
+		var facing := Vector3(d.fx, 0, d.fz).normalized()
+		if facing == Vector3.ZERO:
+			continue
+		var b := Basis.looking_at(-facing, Vector3.UP)
+		_static_box(self, Vector3(0.08, 2.0, 0.08), Transform3D(b, Vector3(pos.x, g + 1.0, pos.z)), post)
+		_static_box(self, Vector3(w, 0.5, 0.05), Transform3D(b, Vector3(pos.x, g + 1.95, pos.z)), _sign_black(), false)
+		_static_box(self, Vector3(w - 0.1, 0.4, 0.07), Transform3D(b, Vector3(pos.x, g + 1.95, pos.z)), _sign_white(), false)
+		_label(Vector3(pos.x, g + 1.95, pos.z) + facing * 0.05, text, b, 0.34, Color(0.08, 0.08, 0.08))
 
 
 ## A town sign by the road at every other town and village on the map (spot

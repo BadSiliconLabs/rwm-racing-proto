@@ -69,7 +69,8 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] Paper map in the glovebox that the player marks by hand
 - [ ] Radio content: several local stations, weather reports, odd broadcasts that shift as you discover things
 - [x] Town signs and place names on the map (v0.9.8)
-- [ ] World storytelling content: direction signs at junctions, abandoned cars, notes, inscriptions
+- [x] Direction signs at junctions (v0.9.9)
+- [ ] World storytelling content: abandoned cars, notes, inscriptions
 - [ ] Phone-readable screen-space version of the dashboard, styled like the dashboard
 
 ## Activities

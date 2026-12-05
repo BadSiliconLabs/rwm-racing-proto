@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.9: direction signs
+- 129 small white signs on the main roads leaving junctions, naming the village that road leads
+  to (the nearest town or village along its first 600 m, never the one you're in) and the real
+  distance in km ("Sequals 3"). Chosen by the bake (`direction_signs` in meta).
+
 ### Map editor: place names, go to place
 - The editor shows town, village and hamlet names (and where each town sign stands), and a
   "Go to place" box jumps to any village by name. Fixed: loading an edits file with its version

@@ -535,6 +535,48 @@ def find_pois(surf, h, quarries, road_d=None):
     return pois
 
 
+def direction_signs(chains, clusters, node_h, towns):
+    """At each junction, on each main road leaving it: a small sign naming the
+    village that road leads to (the named place nearest the road within its
+    first 600 m, not the one you're in) and the real distance in km."""
+    named = [t for t in towns if t["k"] in ("town", "village")]
+    if not named:
+        return []
+    TP = np.array([[t["x"] + S / 2, t["z"] + S / 2] for t in named])
+    out = []
+    for c in chains:
+        if c["kind"] == "track" or len(c["pts"]) < 6:
+            continue
+        for which in ("start", "end"):
+            g = c.get(which)
+            if g is None or g not in node_h:
+                continue
+            p = c["pts"] if which == "start" else c["pts"][::-1]
+            seg = np.r_[0.0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+            far = p[seg <= 600.0]
+            centre = np.asarray(clusters[g])
+            d_here = np.hypot(*(TP - centre).T)
+            best, best_d = None, 1e9
+            for k in range(0, len(far), 5):
+                dd = np.hypot(*(TP - far[k]).T)
+                dd = np.where(d_here < 90.0, np.inf, dd)          # not the village you're in
+                i = int(np.argmin(dd))
+                if dd[i] < 70.0 and dd[i] + seg[k] * 0.2 < best_d:
+                    best, best_d = i, dd[i] + seg[k] * 0.2
+            if best is None:
+                continue
+            i0 = min(len(p) - 1, 6)                                # ~12 m into the road
+            t_ = p[min(i0 + 1, len(p) - 1)] - p[i0 - 1]
+            t_ = t_ / (np.hypot(*t_) + 1e-9)
+            side = np.array([-t_[1], t_[0]])
+            at = p[i0] + side * (c["width"] * 0.5 + 1.6)
+            km = max(1, int(round(np.hypot(*(TP[best] - centre)) * 1.25 * 10 / 1000)))
+            out.append({"x": round(float(at[0] - S / 2), 1), "z": round(float(at[1] - S / 2), 1),
+                        "fx": round(float(-t_[0]), 3), "fz": round(float(-t_[1]), 3),
+                        "text": f"{named[best]['name']} {km}"})
+    return out
+
+
 def load_places(args):
     """Town, village and hamlet names inside the map, in game coordinates."""
     path = args.places
@@ -816,6 +858,8 @@ def main():
             side = np.array([-tang[1], tang[0]])
             at = P[i] + side * (W[i] * 0.5 + 2.0)
             t["sign"] = [round(float(at[0] - S / 2), 1), round(float(at[1] - S / 2), 1), round(float(facing[0]), 3), round(float(facing[1]), 3)]
+    dir_signs = direction_signs(all_chains, clusters, node_h, towns)
+    print(f"  {len(dir_signs)} direction signs at junctions")
     pois = ed.apply_pois(pois, edits, lambda x, z: float(h[int(np.clip((z + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((x + GAME_SIZE / 2) / SPACING, 0, N - 1))]))
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))
@@ -847,6 +891,7 @@ def main():
         "pois": pois,
         "caches": edits["caches"],
         "towns": towns,
+        "direction_signs": dir_signs,
         "edits_applied": {k: len(edits[k]) for k in ed.SECTIONS},
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
     }
