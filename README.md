@@ -9,6 +9,17 @@ forcing you anywhere. You drive, upgrade the car and explore.
 
 Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work: [docs/BACKLOG.md](docs/BACKLOG.md)
 
+## Latest (v0.8 – v0.10): upgrades, the 4 × 4 km map, the map editor
+
+| | |
+|---|---|
+| ![](screenshots/v010/workshop_panel.jpg) | ![](screenshots/v010/full_kit.jpg) |
+| ![](screenshots/v010/map_names.jpg) | ![](screenshots/v010/editor_full.jpg) |
+| ![](screenshots/v010/editor_edits.jpg) | ![](screenshots/v010/petrol_maniago.jpg) |
+| ![](screenshots/v010/part_cache.jpg) | ![](screenshots/v010/pause_menu.jpg) |
+
+What changed, release by release: [docs/WORKLOG.md](docs/WORKLOG.md).
+
 ## Milestone 1: the Tagliamento + magredi slice
 
 | | |
