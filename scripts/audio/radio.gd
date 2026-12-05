@@ -20,6 +20,15 @@ const MUSIC_LINES := [
 	"A listener in Vivaro says the stones moved again. Probably the wind.",
 	"Next: an old one. Turn it up.",
 ]
+## What the numbers station says shifts as you find the strange places
+## (one more set of fragments per place found). Never explained.
+const NUMBERS_BY_FOUND := [
+	["... one of five is awake ...", "two. zero. four. eight.", "... it was lifted, not thrown ..."],
+	["... two of five. the stones count too ...", "four. zero. nine. six.", "... the river knows the old level ..."],
+	["... three. the hill one is the oldest ...", "one. zero. two. five.", "... what came up must sit somewhere ..."],
+	["... four. listen at night ...", "seven. seven. zero. one.", "... the pit is the shape of the rock ..."],
+	["... five of five. now drive north ...", "... it is not finished. it is not finished ...", "zero. zero. zero. zero."],
+]
 const NUMBERS_LINES := [
 	"four. seven. one. one. zero.",
 	"... the ground remembers where it was ...",
@@ -123,6 +132,10 @@ func _pick_line() -> void:
 				text = "· · ·"
 			else:
 				text = NUMBERS_LINES[_line_index % NUMBERS_LINES.size()]
+				var found := _strange_found()
+				if found > 0 and _line_index % 2 == 1:
+					var tier: Array = NUMBERS_BY_FOUND[mini(found, NUMBERS_BY_FOUND.size()) - 1]
+					text = tier[(_line_index / 2) % tier.size()]
 	_line_index += 1
 
 
@@ -197,6 +210,16 @@ func _water_near(w: SliceWorld, p: Vector3) -> bool:
 		if w.water_level_at(q.x, q.z) > w.height_at(q.x, q.z) + 0.3:
 			return true
 	return false
+
+
+func _strange_found() -> int:
+	if progress == null:
+		return 0
+	var n := 0
+	for k in progress.discovered:
+		if landmarks and landmarks.strange_places.has(k):
+			n += 1
+	return n
 
 
 func _weather_line(i: int) -> String:

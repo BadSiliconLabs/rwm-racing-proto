@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.10.1**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.10.2**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,10 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.10.2: the numbers station listens
+- On 104.7 the numbers station's fragments shift with each strange place you find ("... two of
+  five. the stones count too ..."), up to all five. Never explained.
 
 ### v0.10.1: draw distances
 - Town and direction signs are drawn only within 250 m, the new petrol stations within 500 m and
