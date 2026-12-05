@@ -2,6 +2,31 @@
 
 Running log of autonomous work sessions, newest first.
 
+## 2026-12-05: summary for review
+
+Releases (APK on each): v0.7.4 → **v0.10.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+
+- **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
+  tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
+  the handling and shows on the car. Automatic save.
+- **Map 4 × 4 km** (v0.9): 40 km of real land, same centre and scale; mountains compressed above
+  the valley floor (v0.9.2); road loops and lost T-junctions fixed (v0.9.2, v0.9.3).
+- **Map editor** (v0.9, developer tool): `godot --path . res://editor/map_editor.tscn`. Terrain
+  brushes with live preview, ground / water / crop paint, roads, buildings, trees, POIs, part
+  spots; undo; F5 bakes, F6 plays at the cursor; place names and go-to-place. See tools/README.md.
+- **World**: crops 20 m clear of houses, no plots under 50 m²; wind sways trees and crops; four
+  monoliths; night glow and lights under the floating rock; 393 real place names on the map,
+  144 town signs, 129 direction signs; petrol stations in four more towns.
+- **Game**: pause menu (settings, detail level, tow home, start over, credits); many timed-run
+  routes with their own ghosts; map discoveries and odometer saved.
+
+Worth checking on a phone: frame rate and memory on the bigger map (only measured on desktop with
+software rendering here), the Detail setting, readability of the new signs.
+
+Known leftovers: 14 road ends still stop short of a road (water in between, or the end curls
+away); a few primary-road samples above 20% grade in the hills; the `14_junction` screenshot in
+`tests/slice_screens.gd` has an upside-down camera (old, test-only).
+
 ## 2026-12-05: upgrades, saving, map editor
 
 ### v0.10.0: petrol in the other towns
