@@ -33,6 +33,8 @@ const NUMBERS_LINES := [
 @export var vehicle: ArcadeVehicle
 var time_weather: TimeWeather
 var landmarks: Landmarks
+var caches: PartCaches
+var progress: PlayerProgress
 var station := 1
 var text := ""
 var interference := 0.0     ## 0..1, rises near the monolith and the floating rock
@@ -107,6 +109,11 @@ func _pick_line() -> void:
 			text = ""
 		"music":
 			text = MUSIC_LINES[_line_index % MUSIC_LINES.size()]
+			# every third line: a listener's message about something left out there
+			if _line_index % 3 == 2:
+				var hint := _part_hint(_line_index / 3)
+				if hint != "":
+					text = hint
 			_line_timer = 14.0
 		"talk":
 			text = _weather_line(_line_index)
@@ -116,6 +123,79 @@ func _pick_line() -> void:
 			else:
 				text = NUMBERS_LINES[_line_index % NUMBERS_LINES.size()]
 	_line_index += 1
+
+
+const PART_PHRASES := {
+	"road_tyres": "a set of sport tyres", "mud_tyres": "a set of mud tyres", "all_terrain": "a set of all-terrain tyres",
+	"lift_kit": "a lift kit", "long_travel": "a pair of rally dampers", "four_by_four": "a 4×4 transfer box",
+	"low_range": "a low-range gearbox", "overdrive": "an overdrive gearbox", "snorkel": "a snorkel",
+	"light_bar": "a roof light bar", "fog_lamps": "a pair of fog lamps", "roof_rack": "a roof rack",
+	"jerry_cans": "a rack with two jerry cans", "bull_bar": "a bull bar", "skid_plates": "some skid plates",
+	"ballast": "a pile of sandbags",
+}
+const HINT_LINES := [
+	"Message from a listener: \"I left %s %s, %s. Whoever finds it, it's yours.\"",
+	"Gianni says there's %s %s, %s. He's not going back for it.",
+	"Someone called about %s %s, %s. Anyone missing one?",
+]
+
+
+## A hint about an unfound part: which part, and roughly where, in words.
+func _part_hint(i: int) -> String:
+	if caches == null or progress == null:
+		return ""
+	var left: Array[String] = []
+	for id in caches.caches:
+		if not progress.is_found(id):
+			left.append(id)
+	if left.is_empty():
+		return ""
+	var id := left[i % left.size()]
+	var p: Vector3 = caches.caches[id].pos
+	var where := "out on the plain"
+	var near_what := ""
+	var refs := {"Spilimbergo": Vector3.ZERO, "the black stone": landmarks.monolith_pos if landmarks else Vector3.ZERO}
+	var h := landmarks.spawn.origin if landmarks else Vector3.ZERO
+	var poi := vehicle.world as SliceWorld if vehicle else null
+	if poi:
+		var hp := poi.poi("hamlet")
+		if not hp.is_empty():
+			h = Vector3(hp.x, 0, hp.z)
+	refs["Spilimbergo"] = h
+	var best := INF
+	for name in refs:
+		var r: Vector3 = refs[name]
+		if r == Vector3.ZERO and name != "Spilimbergo":
+			continue
+		var d := Vector2(p.x - r.x, p.z - r.z).length()
+		if d < best:
+			best = d
+			var dir := Vector2(p.x - r.x, p.z - r.z)
+			var compass := ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
+			var k := int(round(atan2(dir.y, dir.x) / (PI / 4.0))) % 8
+			if k < 0:
+				k += 8
+			var dist := "just" if d < 250.0 else ("a fair way" if d < 700.0 else "far")
+			near_what = "%s %s of %s" % [dist, compass[k], name]
+	if poi and _water_near(poi, p):
+		where = "by the water"
+	elif caches.caches[id].kind == 0:
+		where = "in an old wreck"
+	elif caches.caches[id].kind == 1:
+		where = "in a shed at the end of a track"
+	else:
+		where = "under a tarp"
+	var part: String = PART_PHRASES.get(id, "a " + PartsCatalog.display_name(id).to_lower())
+	return HINT_LINES[i % HINT_LINES.size()] % [part, where, near_what]
+
+
+func _water_near(w: SliceWorld, p: Vector3) -> bool:
+	for k in 8:
+		var a := TAU * k / 8.0
+		var q := p + Vector3(cos(a), 0, sin(a)) * 30.0
+		if w.water_level_at(q.x, q.z) > w.height_at(q.x, q.z) + 0.3:
+			return true
+	return false
 
 
 func _weather_line(i: int) -> String:

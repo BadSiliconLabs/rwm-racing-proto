@@ -185,7 +185,7 @@ func _draw_debug(font: Font) -> void:
 		"fwd %.1f  lat %.1f m/s  grounded %d" % [v.forward_speed, v.lateral_speed, v.grounded_count],
 		"fuel %.1f l  temp %.0f°C  limp %s  flooded %s" % [v.condition.fuel, v.condition.engine_temp, v.limp, v.condition.flooded],
 		"parts %s" % str(v.condition.parts),
-		"loadout %s" % str(v.loadout.fitted),
+		"loadout %s" % str(v.loadout.to_dict()),
 	]
 	if time_weather:
 		lines.append("time %s  day %d  fog %.2f  wind %.2f" % [time_weather.time_string(), time_weather.day, time_weather.fog_amount, time_weather.wind_level])

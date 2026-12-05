@@ -14,6 +14,8 @@ var _head_mat: StandardMaterial3D
 var _bar_mat: StandardMaterial3D
 var _headlights: Array[SpotLight3D] = []
 var _bar_light: SpotLight3D
+var _fog_mat: StandardMaterial3D
+var _fog_lights: Array[SpotLight3D] = []
 var _parts := {}            # upgrade id -> Node3D
 var _splash: CPUParticles3D
 var _flicker_t := 0.0
@@ -116,16 +118,94 @@ func _build_placeholder_body() -> void:
 	for x: float in [-0.64, 0.64]:
 		_box(lift, "Flap", Vector3(0.26, 0.24, 0.02), Vector3(x, -0.22, 1.42), plastic)
 	_parts["lift_kit"] = lift
+	# long-travel: mud flaps too, plus orange coil-overs showing in the arches
+	var lt := Node3D.new()
+	lt.name = "LongTravel"
+	b.add_child(lt)
+	var orange := _mat(Color(0.95, 0.5, 0.1), 0.2, 0.5)
+	for x: float in [-0.64, 0.64]:
+		_box(lt, "Flap", Vector3(0.28, 0.3, 0.02), Vector3(x, -0.25, 1.42), plastic)
+	for x: float in [-0.56, 0.56]:
+		for z: float in [-1.12, 1.1]:
+			_box(lt, "Coil", Vector3(0.08, 0.34, 0.08), Vector3(x, -0.02, z), orange)
+	_parts["long_travel"] = lt
+	var steel := _mat(Color(0.32, 0.33, 0.34), 0.6, 0.45)
+	var dark_steel := _mat(Color(0.16, 0.16, 0.17), 0.5, 0.6)
+	# roof rack (also the base of the jerry cans)
+	for id: String in ["roof_rack", "jerry_cans"]:
+		var rack := Node3D.new()
+		rack.name = "Rack_" + id
+		b.add_child(rack)
+		for x: float in [-0.62, 0.62]:
+			_box(rack, "Rail", Vector3(0.05, 0.05, 1.7), Vector3(x, 0.99, 0.24), dark_steel)
+		for z: float in [-0.5, 0.1, 0.7]:
+			_box(rack, "Bar", Vector3(1.3, 0.04, 0.05), Vector3(0, 0.99, z), dark_steel)
+		for x: float in [-0.62, 0.62]:
+			for z: float in [-0.55, 1.03]:
+				_box(rack, "Foot", Vector3(0.06, 0.1, 0.06), Vector3(x, 0.94, z), dark_steel)
+		if id == "jerry_cans":
+			var green := _mat(Color(0.28, 0.36, 0.2), 0.1, 0.6)
+			for x: float in [-0.3, 0.3]:
+				var can := _box(rack, "Can", Vector3(0.18, 0.34, 0.44), Vector3(x, 1.18, 0.62), green)
+				can.rotation.z = 0.0
+				_box(rack, "Cap", Vector3(0.05, 0.06, 0.05), Vector3(x, 1.38, 0.48), dark_steel)
+		else:
+			_box(rack, "Crate", Vector3(0.6, 0.22, 0.42), Vector3(0.18, 1.12, 0.5), _mat(Color(0.5, 0.36, 0.2), 0.0, 0.9))
+		_parts[id] = rack
+	# bull bar
+	var bull := Node3D.new()
+	bull.name = "BullBar"
+	b.add_child(bull)
+	for x: float in [-0.48, 0.48]:
+		_box(bull, "Upright", Vector3(0.07, 0.62, 0.07), Vector3(x, 0.12, -1.86), steel)
+	_box(bull, "Top", Vector3(1.04, 0.07, 0.07), Vector3(0, 0.43, -1.86), steel)
+	_box(bull, "Low", Vector3(1.5, 0.08, 0.08), Vector3(0, -0.12, -1.84), steel)
+	_box(bull, "Mid", Vector3(1.04, 0.05, 0.05), Vector3(0, 0.15, -1.87), steel)
+	_parts["bull_bar"] = bull
+	# fog lamps: two round-ish lamps under the bumper
+	var fog := Node3D.new()
+	fog.name = "FogLamps"
+	b.add_child(fog)
+	_fog_mat = _mat(Color(1.0, 0.85, 0.45), 0.0, 0.3, true)
+	for x: float in [-0.5, 0.5]:
+		_box(fog, "Housing", Vector3(0.2, 0.14, 0.08), Vector3(x, -0.2, -1.74), plastic)
+		_box(fog, "Lens", Vector3(0.15, 0.1, 0.02), Vector3(x, -0.2, -1.79), _fog_mat)
+	_parts["fog_lamps"] = fog
+	# skid plate: a steel sheet under the nose
+	var skid := Node3D.new()
+	skid.name = "SkidPlates"
+	b.add_child(skid)
+	var plate := _box(skid, "Plate", Vector3(1.2, 0.04, 1.1), Vector3(0, -0.2, -1.2), steel)
+	plate.rotation.x = deg_to_rad(-10.0)
+	_box(skid, "Tank", Vector3(1.0, 0.04, 0.8), Vector3(0, -0.19, 0.9), steel)
+	_parts["skid_plates"] = skid
+	# ballast: sandbags visible through the rear glass
+	var bal := Node3D.new()
+	bal.name = "Ballast"
+	b.add_child(bal)
+	var sack := _mat(Color(0.62, 0.55, 0.4), 0.0, 1.0)
+	for i in 3:
+		_box(bal, "Sack", Vector3(0.36, 0.16, 0.26), Vector3(-0.42 + i * 0.42, 0.44, 1.32), sack)
+	_parts["ballast"] = bal
+	# 4x4: a rear diff and a little badge on the tailgate
+	var awd := Node3D.new()
+	awd.name = "FourByFour"
+	b.add_child(awd)
+	_box(awd, "Diff", Vector3(0.3, 0.22, 0.26), Vector3(0, -0.24, 1.1), dark_steel)
+	_box(awd, "Axle", Vector3(1.1, 0.07, 0.07), Vector3(0, -0.24, 1.1), dark_steel)
+	_box(awd, "Badge", Vector3(0.26, 0.07, 0.02), Vector3(0.4, 0.44, 1.74), _mat(Color(0.85, 0.85, 0.82), 0.6, 0.3))
+	_parts["four_by_four"] = awd
 
 
 func _make_tyre(spin: Node3D, radius: float, tire_mat: Material, rim_mat: Material) -> void:
-	var at := vehicle != null and vehicle.loadout.has("all_terrain")
+	var tyre := vehicle.loadout.part_in("tyres") if vehicle != null else "stock_tyres"
 	var tire := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = radius
 	cm.bottom_radius = radius
-	cm.height = 0.25 if at else 0.18
-	cm.radial_segments = 9 if at else 14     # chunky, blocky tread when all-terrain
+	# chunky, blocky tread off-road; wide and smooth for the road
+	cm.height = {"all_terrain": 0.25, "mud_tyres": 0.29, "road_tyres": 0.22}.get(tyre, 0.18)
+	cm.radial_segments = {"all_terrain": 9, "mud_tyres": 7}.get(tyre, 14)
 	cm.rings = 1
 	tire.mesh = cm
 	tire.material_override = tire_mat
@@ -186,6 +266,18 @@ func _build_lights() -> void:
 	_bar_light.light_color = Color(1.0, 0.98, 0.9)
 	_bar_light.rotation.x = deg_to_rad(-4.0)
 	_body_pivot.add_child(_bar_light)
+	# fog lamps: wide, short and low, aimed at the verge
+	for x: float in [-0.5, 0.5]:
+		var f := SpotLight3D.new()
+		f.position = Vector3(x, -0.2, -1.8)
+		f.spot_range = 22.0
+		f.spot_angle = 55.0
+		f.light_energy = 2.2
+		f.light_color = Color(1.0, 0.86, 0.5)
+		f.rotation.x = deg_to_rad(-12.0)
+		f.rotation.y = deg_to_rad(10.0 if x < 0 else -10.0)
+		_body_pivot.add_child(f)
+		_fog_lights.append(f)
 
 
 func _build_splash() -> void:
@@ -236,6 +328,10 @@ func _process(dt: float) -> void:
 	_bar_light.visible = on and vehicle.loadout.has("light_bar")
 	_head_mat.emission_energy_multiplier = (2.5 * e) if on else 0.2
 	_bar_mat.emission_energy_multiplier = 3.0 if _bar_light.visible else 0.1
+	var fog_on := on and vehicle.loadout.has("fog_lamps")
+	for f in _fog_lights:
+		f.visible = fog_on
+	_fog_mat.emission_energy_multiplier = 2.5 if fog_on else 0.1
 	# water splash
 	_splash.emitting = vehicle.water_depth > 0.08 and absf(vehicle.forward_speed) > 2.0
 	_splash.speed_scale = clampf(absf(vehicle.forward_speed) / 10.0, 0.6, 1.6)

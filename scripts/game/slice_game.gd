@@ -23,7 +23,12 @@ var runs: RunManager
 var camera: ChaseCamera
 var radio: CarRadio
 var car: ArcadeVehicle
+var caches: PartCaches
+var progress := PlayerProgress.new()
+## Load and write the save file. Off when a test script drives the game.
+var persist := true
 var pixel_mode := true
+var _autosave := 0.0
 
 var _stopped_in_shop := 0.0
 var _shop_open_done := false
@@ -34,6 +39,10 @@ func _ready() -> void:
 	if not world.load_data():
 		push_error("Slice data missing: run tools/bake_slice.py")
 		return
+	# tests run as a custom SceneTree script: keep them away from the player's save
+	if get_tree().get_script() != null:
+		persist = false
+	var resumed := persist and progress.load_save()
 	time_weather = TimeWeather.new()
 	time_weather.name = "TimeWeather"
 	time_weather.world = world
@@ -59,7 +68,25 @@ func _ready() -> void:
 	world_root.add_child(landmarks)
 	landmarks.build(world)
 
-	car = spawn_vehicle(1, landmarks.spawn, true)
+	caches = PartCaches.new()
+	caches.name = "PartCaches"
+	world_root.add_child(caches)
+	caches.build(world, landmarks, progress)
+
+	var start := landmarks.spawn
+	if resumed and progress.has_car_transform and world.in_bounds(progress.car_transform.origin.x, progress.car_transform.origin.z, 20.0):
+		start = progress.car_transform
+	car = spawn_vehicle(1, start, true)
+	if resumed:
+		car.set_loadout_dict(progress.loadout)
+		if progress.fuel >= 0.0:
+			car.condition.fuel = minf(progress.fuel, car.tuning.fuel_capacity)
+		if progress.time_of_day >= 0.0:
+			time_weather.hours = progress.time_of_day
+	caches.vehicle = car
+	radio.caches = caches
+	radio.progress = progress
+	caches.part_found.connect(_on_part_found)
 	streamer.anchors.append(car)
 	streamer.prime(car.global_position)
 
@@ -92,7 +119,8 @@ func _ready() -> void:
 	dashboard.runs = runs
 	dashboard.time_weather = time_weather
 	garage.vehicle = car
-	garage.closed.connect(func(): _shop_open_done = true)
+	garage.progress = progress
+	garage.closed.connect(func(): _shop_open_done = true; save_game())
 	car.part_damaged.connect(_on_part_damaged)
 	credits.text = world.meta.get("attribution", "")
 	get_tree().create_timer(10.0).timeout.connect(func(): credits.visible = false)
@@ -104,7 +132,7 @@ func spawn_vehicle(peer_id: int, xf: Transform3D, is_local: bool) -> ArcadeVehic
 	v.name = "Orsetto_%d" % peer_id
 	v.set_meta("peer_id", peer_id)
 	v.world = world
-	xf.origin.y = world.height_at(xf.origin.x, xf.origin.z) + 1.0
+	xf.origin.y = maxf(world.height_at(xf.origin.x, xf.origin.z) + 1.0, xf.origin.y + 0.5)
 	v.transform = xf
 	world_root.add_child(v)
 	v.spawn_transform = xf
@@ -167,6 +195,10 @@ func _process(_dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	if car == null:
 		return
+	_autosave += dt
+	if _autosave > 30.0:
+		_autosave = 0.0
+		save_game()
 	# crops give way under the car: its underside, plus where it will be in
 	# ~0.35 s, so the lane is already open when the car gets there
 	var v := car.linear_velocity
@@ -207,3 +239,29 @@ func _physics_process(dt: float) -> void:
 func _on_part_damaged(part: String, amount: float) -> void:
 	if car.tuning.damage_enabled and amount > 0.06:
 		dashboard.lcd_message("%s DAMAGED\n%d%%" % [part.to_upper(), int(car.condition.part(part) * 100)], 3.0)
+
+
+func _on_part_found(part_id: String, _cache_id: String) -> void:
+	dashboard.lcd_message("FOUND: %s\nfit it at the officina" % PartsCatalog.display_name(part_id).to_upper(), 5.0)
+	save_game()
+
+
+## Write the save file (no-op in tests). The car is saved where it stands,
+## upright, so a reload never starts on its roof.
+func save_game() -> void:
+	if not persist or car == null:
+		return
+	var xf := car.global_transform
+	var fwd := -xf.basis.z
+	progress.car_transform = Transform3D(Basis(Vector3.UP, atan2(-fwd.x, -fwd.z)), xf.origin)
+	progress.has_car_transform = true
+	progress.loadout = car.loadout.to_dict()
+	progress.fuel = car.condition.fuel
+	progress.time_of_day = time_weather.hours
+	progress.distance_km = car.condition.odometer
+	progress.save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		save_game()

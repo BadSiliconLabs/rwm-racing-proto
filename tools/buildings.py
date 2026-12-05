@@ -64,5 +64,8 @@ def footprint_mask(buildings, S, margin=0.0):
         yy, xx = np.mgrid[y_lo:y_hi, x_lo:x_hi]
         du = (xx - x) * c + (yy - y) * s
         dv = -(xx - x) * s + (yy - y) * c
-        m[y_lo:y_hi, x_lo:x_hi] |= (np.abs(du) <= hd) & (np.abs(dv) <= hw)
+        # true distance from the footprint (rounded corners), not an inflated box
+        ou = np.maximum(np.abs(du) - b["d"] * 0.5, 0.0)
+        ov = np.maximum(np.abs(dv) - b["w"] * 0.5, 0.0)
+        m[y_lo:y_hi, x_lo:x_hi] |= ou * ou + ov * ov <= margin * margin
     return m

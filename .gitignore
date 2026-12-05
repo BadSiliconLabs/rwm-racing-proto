@@ -2,3 +2,4 @@
 build/
 *.apk.idsig
 export_credentials.cfg
+__pycache__/

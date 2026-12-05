@@ -42,13 +42,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 ## Orsetto
 
 - [ ] Final low-poly model: an unbranded '90s boxy city car lookalike (no real badges or names)
-- [ ] Remaining upgrade slots and parts:
-  - [ ] Tyres: road, studded (all-terrain is in Milestone 1)
-  - [ ] Drivetrain: 4×4 kit, low-range gearbox
-  - [ ] Suspension: long-travel (lift kit is in Milestone 1)
-  - [ ] Lights: fog lamps (light bar is in Milestone 1)
-  - [ ] Roof: rack, jerry cans, spare wheel, tent
-  - [ ] Body: bull bar, skid plates, ballast (for the Bora)
+- [x] Upgrade slots and parts (v0.8): 10 slots, 16 parts, found in the world, fitted at the workshop
+  - [ ] Tyres: studded (needs snow)
+  - [ ] Roof: spare wheel, tent
   - [ ] Strange parts (see above)
 - [ ] Field repairs using spare parts carried on the roof rack
 - [ ] Tow hook and towing (needs multiplayer to be meaningful)
@@ -90,8 +86,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 ## Systems
 
-- [ ] Saving and loading (open question: save anywhere, or only in villages and workshops)
-- [ ] Upgrade acquisition and economy (open question: found, bought, or both)
+- [x] Saving and loading: automatic, the car is saved where it stands (v0.8)
+- [x] Upgrade acquisition: parts are found in the world (wrecks, sheds, tarps), no money (v0.8)
+- [ ] Settings entry to reset the save
 - [ ] Settings menu: graphics quality, pixel shader on/off, controls, tilt steering, audio
 
 ## Audio
@@ -142,7 +139,6 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] A few short steep spots (over 15%) remain at bridge ends, plus a handful of small (under 0.5 m)
       height steps where several gravel tracks meet.
 - [ ] Ditches are carved on the 2 m height grid, so they read about 2–3 m wide rather than 1 m.
-- [ ] Upgrades are free at the workshop, because the economy is an open design question.
 - [ ] Only one timed-run route is stored at a time, with one ghost.
 - [ ] Wind doesn't yet move trees, dust or the camera; it only pushes the car.
 - [ ] Orsetto's model is a placeholder built from boxes.

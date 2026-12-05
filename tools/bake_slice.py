@@ -622,10 +622,10 @@ def main():
     road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
     ditch_s = farm.fossi(ids, strip_key, lc, all_chains, road_clear, rng, S)
     h, level_ext, ditch_g = farm.carve_fossi(h, level_ext, ditch_s, SPACING, N, rng=rng, road_d=road_d)
-    # no crops within 4 m of a house, and no parcels under 20 m²
+    # no crops within 20 m of a house, and no parcels under 50 m²
     pid, counts = np.unique(ids[ids > 0], return_counts=True)
-    small = np.isin(ids, pid[counts < 20])
-    near_house = bld.footprint_mask(buildings, S, margin=4.0)
+    small = np.isin(ids, pid[counts < 50])
+    near_house = bld.footprint_mask(buildings, S, margin=20.0)
     no_crop = (small | near_house) & np.isin(crop, (1, 2, 3, 4))
     crop = np.where(no_crop, 5, crop).astype(np.uint8)
     print(f"  crops removed near houses / tiny parcels: {int(no_crop.sum())} m²")

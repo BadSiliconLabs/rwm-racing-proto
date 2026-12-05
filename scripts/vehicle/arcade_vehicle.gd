@@ -215,14 +215,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var sp := Surfaces.get_params(sid)
 		var g: float = sp.grip
 		var d: float = sp.drag
+		var acc: float = sp.accel
 		if sp.offroad:
 			g = lerpf(g, 1.0, t.offroad_grip_blend)
 			d *= t.offroad_drag_mult
+			acc = lerpf(acc, 1.0, t.offroad_accel_blend)
 		else:
 			g *= t.onroad_grip_mult
+		d *= lerpf(1.0, t.rough_drag_mult, clampf(sp.rough, 0.0, 1.0))
 		s_grip += g
-		s_drag += d + world.crop_drag_at(w.contact_point.x, w.contact_point.z)
-		s_accel += sp.accel
+		s_drag += d + world.crop_drag_at(w.contact_point.x, w.contact_point.z) * t.crop_drag_mult
+		s_accel += acc
 		s_rough += sp.rough
 		contact_y += w.contact_point.y
 	if grounded_count > 0:
@@ -331,6 +334,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if throttle > 0.0 and forward_speed < top:
 			var r := clampf(maxf(forward_speed, 0.0) / top, 0.0, 1.0)
 			a += accel * throttle * (1.0 - pow(r, t.accel_curve_exp))
+			# 4x4 / low range: give back part of what the slope takes away
+			if t.slope_assist > 0.0 and fwd_g.y > 0.0 and not limp:
+				a += (9.8 + t.extra_gravity) * fwd_g.y * t.slope_assist * throttle * 0.5
 			if forward_speed < 0.0:   # pressing gas while rolling backwards = brake
 				a += t.brake_deceleration * throttle
 		if brake > 0.0:
@@ -502,9 +508,17 @@ func set_loadout(id: String, on: bool) -> void:
 	_refresh_tuning()
 
 
+## Replace the whole loadout (slot -> part id, see VehicleLoadout.to_dict).
+func set_loadout_dict(d: Dictionary) -> void:
+	loadout.from_dict(d)
+	_refresh_tuning()
+
+
 func _refresh_tuning() -> void:
 	tuning = loadout.apply(base_tuning)
+	mass = tuning.mass
 	center_of_mass = tuning.center_of_mass_offset
+	condition.fuel = minf(condition.fuel, tuning.fuel_capacity)
 	loadout_changed.emit()
 
 

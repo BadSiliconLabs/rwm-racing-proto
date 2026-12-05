@@ -128,7 +128,9 @@ func clear_crops_around(centre: Vector3, basis: Basis, half_x: float, half_z: fl
 	for iz in range(k0, k1 + 1):
 		for ix in range(i0, i1 + 1):
 			var p := Vector3((ix + 0.5) * spacing - half, 0, (iz + 0.5) * spacing - half) - Vector3(centre.x, 0, centre.z)
-			if absf(p.dot(ax)) <= half_x + margin and absf(p.dot(az)) <= half_z + margin:
+			var ox := maxf(absf(p.dot(ax)) - half_x, 0.0)
+			var oz := maxf(absf(p.dot(az)) - half_z, 0.0)
+			if ox * ox + oz * oz <= margin * margin:
 				crop_grid[(iz * grid + ix) * 3] = 0
 
 
