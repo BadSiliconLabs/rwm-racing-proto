@@ -145,7 +145,7 @@ For reference, **Milestone 1** (the vertical slice) covers only:
       height steps where several gravel tracks meet.
 - [ ] Ditches are carved on the 2 m height grid, so they read about 2–3 m wide rather than 1 m.
 - [ ] Only one timed-run route is stored at a time, with one ghost.
-- [ ] Wind doesn't yet move trees, dust or the camera; it only pushes the car.
+- [ ] Wind moves trees and crops (v0.9.4) but not yet dust or the camera.
 - [ ] Orsetto's model is a placeholder built from boxes.
 - [ ] Night readability needs a pass on a real screen; brightness depends a lot on the device.
 - [ ] The old racing test track and lap AI remain only as a handling regression test

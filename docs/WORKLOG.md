@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.4: wind in the trees and the crops
+- Tree crowns lean downwind and sway with gusts (the top moves most); waves roll over standing
+  crops, with a lighter crest, stronger on windy afternoons. Driven by the game's wind through a
+  shader global (`wind` in the project settings, set by TimeWeather).
+
 ### Map editor: live terrain preview
 - Terrain brushes (raise, lower, flatten, smooth) show at once in the hill shading, contours and
   height readout; the bake records which edits it applied (`meta.edits_applied`), so the editor

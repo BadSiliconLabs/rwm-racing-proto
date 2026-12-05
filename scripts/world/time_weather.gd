@@ -120,3 +120,5 @@ func _apply() -> void:
 		world.wind_strength = wind_level
 		var a := deg_to_rad(40.0) + sin(float(day) * 0.7) * 0.6   # mostly from the north-east
 		world.wind_dir = Vector3(-sin(a), 0, cos(a)).normalized()
+		# shader global "wind" (project settings): xy = direction on the ground, z = strength
+		RenderingServer.global_shader_parameter_set(&"wind", Vector4(world.wind_dir.x, world.wind_dir.z, wind_level, 0.0))

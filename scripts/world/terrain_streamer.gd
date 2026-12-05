@@ -714,11 +714,21 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 varying vec3 wpos;
 varying vec2 info;      // x: row angle, y: crop type
 varying vec2 part;      // x: 1 top / 0 wall, y: height fraction
+varying float wave;
+global uniform vec4 wind;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	info = UV;
 	part = UV2;
+	// gusts roll across the field as waves, downwind
+	float d = dot(wpos.xz, wind.xy);
+	wave = (sin(d * 0.35 - TIME * 2.2) * 0.6 + sin(d * 0.13 - TIME * 0.9 + wpos.x * 0.05) * 0.4) * clamp(wind.z, 0.0, 2.0);
+	bool standing = UV2.x > 0.5 && UV2.x < 1.5;
+	if (standing) {
+		VERTEX.y += wave * 0.05;
+		VERTEX.xz += wind.xy * max(wave, 0.0) * 0.06;
+	}
 }
 void fragment() {
 	int t = int(info.y + 0.5);
@@ -758,6 +768,7 @@ void fragment() {
 	vec2 qf = smoothstep(0.0, 1.0, fract(q));
 	float pa = mix(mix(hash(qi), hash(qi + vec2(1.0, 0.0)), qf.x), mix(hash(qi + vec2(0.0, 1.0)), hash(qi + vec2(1.0, 1.0)), qf.x), qf.y);
 	c *= mix(vec3(0.9, 0.94, 0.86), vec3(1.07, 1.03, 0.92), pa);
+	if (part.x > 0.5 && part.x < 1.5) { c *= 1.0 + 0.07 * wave; }   // the wave's lighter crest
 	ALBEDO = c * COLOR.rgb;
 	ROUGHNESS = 1.0;
 }
@@ -948,6 +959,39 @@ func _make_tree_meshes() -> void:
 	_tree_meshes[2] = _tree_mesh(trunk_mat, Color(0.42, 0.44, 0.24), 0.06, 0.3, 0.9, 1.1, 5, 1.0)
 
 
+var _leaf_sh: Shader
+
+
+## Crowns lean downwind and sway with the gusts; the top moves most.
+func _leaf_shader() -> Shader:
+	if _leaf_sh:
+		return _leaf_sh
+	_leaf_sh = Shader.new()
+	_leaf_sh.code = """
+shader_type spatial;
+render_mode specular_disabled;
+uniform vec3 leaf_color : source_color;
+uniform float sway_from = 2.0;
+uniform float sway_height = 5.0;
+global uniform vec4 wind;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = clamp((VERTEX.y - sway_from * 0.6) / (sway_height + sway_from * 0.4), 0.0, 1.0);
+	float phase = dot(wp.xz, wind.xy) * 0.06 + (MODEL_MATRIX[3].x + MODEL_MATRIX[3].z) * 0.13;
+	float gust = 0.5 + 0.5 * sin(TIME * 1.1 + phase) * sin(TIME * 0.47 + phase * 0.6);
+	float s = clamp(wind.z, 0.0, 2.5);
+	vec3 off = vec3(wind.x, 0.0, wind.y) * s * (0.1 + 0.35 * gust) * h * h;
+	off += vec3(sin(TIME * 2.6 + phase * 4.0), 0.0, cos(TIME * 2.3 + phase * 3.0)) * 0.05 * s * h;
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * off;
+}
+void fragment() {
+	ALBEDO = leaf_color;
+	ROUGHNESS = 1.0;
+}
+"""
+	return _leaf_sh
+
+
 func _tree_mesh(trunk_mat: Material, leaf: Color, tr: float, th: float, cr: float, ch: float, seg: int, roundness: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	var mesh := ArrayMesh.new()
@@ -977,10 +1021,11 @@ func _tree_mesh(trunk_mat: Material, leaf: Color, tr: float, th: float, cr: floa
 		cm.radial_segments = seg
 		cm.rings = 2
 		crown = cm
-	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = leaf
-	leaf_mat.roughness = 1.0
-	leaf_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var leaf_mat := ShaderMaterial.new()
+	leaf_mat.shader = _leaf_shader()
+	leaf_mat.set_shader_parameter("leaf_color", leaf)
+	leaf_mat.set_shader_parameter("sway_from", th)
+	leaf_mat.set_shader_parameter("sway_height", ch)
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.append_from(crown, 0, Transform3D(Basis(), Vector3(0, th + ch * 0.45, 0)))
 	st.set_material(leaf_mat)
