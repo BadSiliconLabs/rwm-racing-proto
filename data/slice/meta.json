@@ -1,19 +1,19 @@
 {
-  "game_size": 2048,
-  "grid": 1025,
+  "game_size": 4096,
+  "grid": 2049,
   "spacing": 2.0,
-  "surface_size": 2048,
+  "surface_size": 4096,
   "vscale": 4.0,
   "hscale": 10,
   "bbox": {
-    "lat_n": 46.2,
-    "lat_s": 46.02,
-    "lon_w": 12.74,
-    "lon_e": 13.0
+    "lat_n": 46.29,
+    "lat_s": 45.93,
+    "lon_w": 12.61,
+    "lon_e": 13.129999999999999
   },
   "height_range": [
-    0.6247427153922418,
-    108.01900716577605
+    -1.3872149245093661,
+    472.6919127232746
   ],
   "surfaces": {
     "0": "grass",
@@ -28,40 +28,41 @@
     "9": "track"
   },
   "surface_pixels": {
-    "grass": 112689,
-    "asphalt": 115707,
-    "gravel": 270654,
-    "magredi": 248662,
-    "field": 2478512,
-    "water": 220235,
-    "deep_water": 121226,
-    "woods": 515279,
-    "town": 72883,
-    "track": 38457
+    "grass": 366455,
+    "asphalt": 465884,
+    "gravel": 548072,
+    "magredi": 650576,
+    "field": 8977817,
+    "water": 713371,
+    "deep_water": 420223,
+    "woods": 4150228,
+    "town": 414938,
+    "track": 69652
   },
-  "trees": 10289,
-  "roads": 269,
-  "junctions": 17,
-  "bridges": 11,
-  "fords": 45,
+  "trees": 74901,
+  "roads": 641,
+  "junctions": 74,
+  "bridges": 59,
+  "fords": 120,
   "pois": {
     "hamlet": {
       "x": 236.0,
       "z": 4.0,
-      "y": 17.687654495239258,
+      "y": 30.112518310546875,
       "name": "Spilimbergo"
     },
     "monolith": {
       "x": -826.0,
       "z": 483.0,
-      "y": 19.611120223999023
+      "y": 32.23186111450195
     },
     "floating_rock": {
-      "x": -30.373585696467103,
-      "z": -119.55120048044932,
-      "y": 20.668611233740624,
-      "pit_area_m2": 3945.281330681697
+      "x": -30.37358569645994,
+      "z": -119.5512004804898,
+      "y": 33.11185209841097,
+      "pit_area_m2": 3945.2813306818716
     }
   },
+  "caches": {},
   "attribution": "Map data \u00a9 OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA."
 }

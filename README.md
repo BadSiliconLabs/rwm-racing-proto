@@ -20,11 +20,15 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 | ![](screenshots/slice/21_maize_lane.png) | ![](screenshots/slice/20_village.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
-**The world: 2 × 2 km built from real data**
-- 20 × 20 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
+**The world: 4 × 4 km built from real data**
+- 40 × 40 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
   Copernicus elevation model and OpenStreetMap; the pipeline is described in [tools/README.md](tools/README.md).
-- It includes the braided Tagliamento with live channels (some deep), the Meduna and Cellina
-  gravel beds, the magredi, wooded hills in the north, field strips and poplar plantations.
+- It includes the braided Tagliamento from the Pinzano gorge south, with live channels (some deep),
+  the Meduna and Cellina gravel beds, the magredi, the San Daniele hills, the first Prealps to the
+  north, field strips and poplar plantations.
+- **Map editor** (developer tool): `godot --path . res://editor/map_editor.tscn` paints terrain,
+  ground, water and crops, draws and removes roads, places buildings, trees, points of interest
+  and upgrade parts; the edits are re-applied by every bake. See [tools/README.md](tools/README.md).
 - **Roads and rivers are generated together as one network** (`tools/network.py`):
   - **Rivers cut into the land and never raise it.** The water surface only flows downhill and
     never sits above its lowest bank. Beds deepen toward the middle (up to about 1.15 m), and the
@@ -52,8 +56,7 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
   meadow. Crops are drawn as a canopy at crop height, closed by a wall of plants at the field
   edge; the outline comes from marching squares over a smoothed crop field, so edges and lanes
   are smooth, and maize has ragged plant tips above its top. The canopy is irregular: its height rolls
-  and dips, edges meander, wheat has lodged patches and colour varies in patches, with rows and stalks drawn by a shader aligned to each field; no crops grow in tiny parcels or within 20 m of houses and
-  town ground; about 7% are poplar plantations, with the
+  and dips, edges meander, wheat has lodged patches and colour varies in patches, with rows and stalks drawn by a shader aligned to each field; no crops grow in plots under 50 m² or within 20 m of a house; about 7% are poplar plantations, with the
   trees in rows on mown grass.
 - **Crops give way:** driving through a field flattens the crops under the car (and a little ahead
   of it, so the lane is open when you arrive; also when the car is slightly in the air) and opens
@@ -92,8 +95,16 @@ Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work:
 - **Fuel:** a 20-litre tank lasts about 12 minutes of full throttle.
 - **Limp mode:** with no fuel, the car still crawls at about 15 km/h. There is never a game over.
 - **Water:** the car wades at reduced speed. Deep channels need the snorkel to cross at a decent pace.
-- **Upgrades, fitted at the workshop:** all-terrain tyres, a lift kit, a snorkel and a roof light
-  bar. Each changes the handling data and appears on the model.
+- **Upgrades: found out there, fitted at the workshop.** Ten slots (tyres, suspension, drivetrain,
+  gearbox, air intake, lights, roof, front, underbody, boot), 16 parts: road, all-terrain and mud
+  tyres; lift kit and long-travel suspension; 4×4 conversion; low-range and overdrive gearboxes;
+  snorkel; light bar and fog lamps; roof rack and jerry cans; bull bar (pushes through crops); skid
+  plates; ballast (against the wind). Each part is data on top of the tuning, adds weight and
+  appears on the model. Parts lie in wrecked cars, sheds and under tarps at the ends of tracks,
+  marked by a hurricane lamp; stop next to one to take it. Radio Tagliamento passes on listeners'
+  messages about where things were left. The workshop panel shows the slots, the parts you own and
+  how the car drives, before and after.
+- **Saving** is automatic: parts, the car's position, fuel and time of day.
 
 **Places**
 - **Spilimbergo**, a hamlet with houses, a bell tower, town signs, a petrol station (stop under
@@ -159,10 +170,13 @@ scripts/vehicle/   arcade_vehicle (simulation), vehicle_condition (damage/fuel/h
                    vehicle_loadout (upgrades), vehicle_tuning, orsetto_visuals
 scripts/world/     slice_world (data + queries), terrain_streamer, landmarks,
                    time_weather, surfaces, world_query
-scripts/game/      slice_game (main scene), run_manager (timed runs + ghosts)
+scripts/vehicle/   parts_catalog (upgrade parts as data)
+scripts/world/     part_caches (where upgrade parts lie in the world)
+scripts/game/      slice_game (main scene), run_manager (timed runs + ghosts), player_progress (save)
 scripts/ui/        dashboard, garage_panel, touch_controls
 scripts/audio/     engine_audio, radio
-tools/             bake_slice.py (real data -> data/slice/)
+tools/             bake_slice.py (real data -> data/slice/), network, farmland, buildings, edits
+editor/            map editor (developer tool, not exported)
 tests/             headless and screenshot tests (see below)
 ```
 
@@ -176,6 +190,9 @@ multiplayer ready to add later; see the backlog.
 godot --headless --path . -s res://tests/slice_test.gd    # surfaces, water, snorkel, fuel, landing damage
 godot --headless --path . -s res://tests/stream_test.gd   # chunk build times, fast drive across chunks
 godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on the old racing test track
+godot --headless --path . -s res://tests/upgrades_test.gd # parts: placement, pickup, effects, save file
+xvfb-run godot --path . -s res://tests/upgrade_shots.gd -- /tmp/shots   # car with parts, workshop, caches
+xvfb-run godot --path . -s res://tests/editor_shots.gd -- /tmp/shots    # map editor
 xvfb-run godot --path . -s res://tests/slice_screens.gd -- /tmp/shots
 ```
 

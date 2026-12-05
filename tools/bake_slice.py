@@ -27,18 +27,34 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import network as net
 import farmland as farm
 import buildings as bld
+import edits as ed
 import numpy as np
 import tifffile
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
 # --- slice definition --------------------------------------------------------
+# The map is centred on CENTRE; --size k makes it k times wider (k = 1: 20 km of
+# real land, 2 km in the game). Keeping the centre and the scale means game
+# coordinates (and hand edits) stay valid when the map grows.
+CENTRE_LAT, CENTRE_LON = 46.11, 12.87
+HALF_LAT, HALF_LON = 0.09, 0.13
 LAT_N, LAT_S = 46.20, 46.02
 LON_W, LON_E = 12.74, 13.00
 GAME_SIZE = 2048            # metres (game) per side
 N = 1025                    # height grid vertices per side -> 2 m spacing
 SPACING = GAME_SIZE / (N - 1)
 S = 2048                    # surface/colour raster per side -> 1 m per px
+
+
+def set_size(k):
+    global LAT_N, LAT_S, LON_W, LON_E, GAME_SIZE, N, SPACING, S
+    LAT_N, LAT_S = CENTRE_LAT + HALF_LAT * k, CENTRE_LAT - HALF_LAT * k
+    LON_W, LON_E = CENTRE_LON - HALF_LON * k, CENTRE_LON + HALF_LON * k
+    GAME_SIZE = 2048 * k
+    N = 1024 * k + 1
+    SPACING = GAME_SIZE / (N - 1)
+    S = 2048 * k
 VSCALE = 4.0                # vertical compression
 RELIEF = 0.55               # extra compression of local relief (hills, terraces)
 
@@ -64,18 +80,37 @@ def lonlat_to_px(lon, lat):
     return x, y
 
 
-def load_dem(path):
-    a = tifffile.imread(path).astype(np.float32)
-    H, W = a.shape  # tile covers lat 47..46 (top->bottom), lon 12..13
+def load_dem(paths):
+    """Copernicus GLO-30 tiles (any number, named ..._N46_00_E012_00_DEM.tif),
+    stitched into one mosaic and resampled onto the height grid."""
+    import re
+    tiles = {}
+    for p in paths:
+        m = re.search(r"([NS])(\d+)_00_([EW])(\d+)_00", os.path.basename(p))
+        lat = int(m.group(2)) * (1 if m.group(1) == "N" else -1)
+        lon = int(m.group(4)) * (1 if m.group(3) == "E" else -1)
+        tiles[(lat, lon)] = p
+    lat0, lat1 = math.floor(LAT_S), math.floor(LAT_N - 1e-9)
+    lon0, lon1 = math.floor(LON_W), math.floor(LON_E - 1e-9)
+    T = 3600
+    mosaic = np.zeros(((lat1 - lat0 + 1) * T, (lon1 - lon0 + 1) * T), np.float32)
+    for la in range(lat0, lat1 + 1):
+        for lo in range(lon0, lon1 + 1):
+            if (la, lo) not in tiles:
+                sys.exit(f"missing DEM tile N{la} E{lo:03d}")
+            a = tifffile.imread(tiles[(la, lo)]).astype(np.float32)
+            assert a.shape == (T, T), a.shape
+            r0 = (lat1 - la) * T
+            c0 = (lo - lon0) * T
+            mosaic[r0:r0 + T, c0:c0 + T] = a
     jj, ii = np.meshgrid(np.arange(N), np.arange(N))
     lon = LON_W + jj / (N - 1) * (LON_E - LON_W)
     lat = LAT_N - ii / (N - 1) * (LAT_N - LAT_S)
-    r = (47.0 - lat) * H
-    c = (lon - 12.0) * W
+    r = (lat1 + 1 - lat) * T
+    c = (lon - lon0) * T
     # light pre-smoothing removes canopy/building spikes from the surface model
-    a = ndimage.gaussian_filter(a, 0.8)
-    h = ndimage.map_coordinates(a, [r, c], order=3, mode="nearest")
-    return h
+    a = ndimage.gaussian_filter(mosaic, 0.8)
+    return ndimage.map_coordinates(a, [r, c], order=3, mode="nearest")
 
 
 # --- OSM ---------------------------------------------------------------------
@@ -466,26 +501,50 @@ def find_pois(surf, h, quarries):
 # --- main --------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dem", required=True)
+    ap.add_argument("--dem", required=True, nargs="+", help="Copernicus GLO-30 tiles covering the map")
     ap.add_argument("--osm", required=True)
     ap.add_argument("--out", default="data/slice")
     ap.add_argument("--preview", default=None, help="optional path for a preview PNG")
     ap.add_argument("--max-track-km", type=float, default=14.0, help="total length of gravel tracks kept (game km)")
     ap.add_argument("--tertiary", action="store_true", help="also include tertiary roads")
+    ap.add_argument("--size", type=int, default=1, help="map size multiplier (1 = 20 km real / 2 km game)")
+    ap.add_argument("--edits", default="data/edits/edits.json", help="hand edits from the map editor")
     args = ap.parse_args()
+    set_size(args.size)
+    args.max_track_km *= args.size * args.size
+    edits = ed.load(args.edits)
+    print(f"map {GAME_SIZE} m, lat {LAT_S:.3f}..{LAT_N:.3f}, lon {LON_W:.3f}..{LON_E:.3f}, {ed.count(edits)} hand edits")
     rng = np.random.default_rng(1977)
     os.makedirs(args.out, exist_ok=True)
 
     print("DEM + OSM...")
     h_real = load_dem(args.dem)
     areas, water_polys, quarries, road_ways, track_ways, waterways = parse_osm(json.load(open(args.osm)), args)
-    lc = land_cover(areas)
+    road_ways, track_ways = ed.apply_roads(road_ways, track_ways, edits, S)
+    # mountain streams: in the game's compressed relief they'd become staircases
+    # of flooded terraces; keep only the ones on gentle ground
+    kept = []
+    for c, kind, w in waterways:
+        if kind in ("stream", "canal") and len(c) >= 2:
+            a = np.asarray(c, np.float32)
+            seg = np.hypot(*(a[1:] - a[:-1]).T) * 10.0           # real metres
+            hz = ndimage.map_coordinates(h_real, [a[:, 1] / SPACING, a[:, 0] / SPACING], order=1, mode="nearest")
+            if seg.sum() > 0 and np.abs(np.diff(hz)).sum() / seg.sum() > 0.06:
+                continue
+        kept.append((c, kind, w))
+    print(f"  dropped {len(waterways) - len(kept)} steep mountain streams")
+    waterways = kept
+    lc = ed.apply_surface(land_cover(areas), edits, S)
     wet, wet_s = water_mask(water_polys, waterways)
+    if edits["water"]:
+        wet_s = ed.apply_water(wet_s, edits, S)
+        idx_ = np.clip((np.arange(N) * SPACING).astype(int), 0, S - 1)
+        wet = ndimage.maximum_filter(wet_s, size=2)[np.ix_(idx_, idx_)]
     shingle = to_grid(lc == 2)
     print(f"  roads {len(road_ways)} ways, tracks {len(track_ways)}, waterways {len(waterways)}")
 
     print("terrain + rivers...")
-    h = base_terrain(h_real, lc, wet, rng)
+    h = ed.apply_terrain(base_terrain(h_real, lc, wet, rng), edits, S, SPACING)
     h, level_ext, dist_in = net.carve_rivers(h, wet, SPACING, N)
 
     print("road network...")
@@ -602,7 +661,7 @@ def main():
     sidx_ = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
     road_d_s = road_d[np.ix_(sidx_, sidx_)]
     hx, hy = lonlat_to_px(12.902, 46.111)
-    buildings = bld.place(lc, industrial, road_d_s, wet_s, (hx, hy), 150.0, rng, S)
+    buildings = ed.apply_buildings(bld.place(lc, industrial, road_d_s, wet_s, (hx, hy), 150.0, rng, S), edits)
     near_bld = bld.footprint_mask(buildings, S, margin=7.0)
     # town ground with nothing on it becomes gardens and grass, not bare paving
     lc = np.where((lc == 8) & ~near_bld & (road_d_s > 6.0), 0, lc).astype(np.uint8)
@@ -617,6 +676,7 @@ def main():
             sd_.line([tuple(p) for p in c["pts"]], fill=1, width=int(round(c["width"])) + 4, joint="curve")
     separators = ndimage.binary_dilation(np.array(sep_img) > 0, iterations=1)
     ids, crop, pu, pv, ptheta, pblocks, strip_key = farm.make_cadastre(lc, separators, rng)
+    crop = ed.apply_crops(crop, ids, edits, S)
     lc = np.where(crop == 6, 7, lc).astype(np.uint8)            # poplar plantations
     sidx = np.clip((np.arange(S) / SPACING).astype(int), 0, N - 1)
     road_clear = road_d[np.ix_(sidx, sidx)] < 3.0
@@ -658,7 +718,9 @@ def main():
     col[shed_m] = (128, 130, 132)
     json.dump(buildings, open(os.path.join(args.out, "buildings.json"), "w"), separators=(",", ":"))
     trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s | bld.footprint_mask(buildings, S, margin=3.0))
+    trees = ed.apply_trees(trees, edits)
     pois = find_pois(surf, h, quarries)
+    pois = ed.apply_pois(pois, edits, lambda x, z: float(h[int(np.clip((z + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((x + GAME_SIZE / 2) / SPACING, 0, N - 1))]))
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))
     level_ext.astype(np.float32).tofile(os.path.join(args.out, "water.bin"))
@@ -687,6 +749,7 @@ def main():
         "surface_pixels": counts, "trees": int(len(trees)), "roads": len(road_json),
         "junctions": len(junc_json), "bridges": stats["bridges"], "fords": stats["fords"],
         "pois": pois,
+        "caches": edits["caches"],
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
     }
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=2)

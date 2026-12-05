@@ -31,7 +31,7 @@ func build(w: SliceWorld, lm: Landmarks, prog: PlayerProgress) -> void:
 	world = w
 	landmarks = lm
 	progress = prog
-	var spots := _place()
+	var spots := place_spots()
 	for part in spots:
 		var pos: Vector3 = spots[part]
 		var kind := int(abs(hash(part))) % 3
@@ -42,17 +42,19 @@ func build(w: SliceWorld, lm: Landmarks, prog: PlayerProgress) -> void:
 			_empty(c)
 
 
-## Where each part is: {part_id: Vector3}.
-func _place() -> Dictionary:
+## Where each part is: {part_id: Vector3}. Needs only `world` (the map
+## editor calls it too). Spots set by hand in the editor (meta "caches") win.
+func place_spots() -> Dictionary:
 	var out := {}
-	var hamlet := Vector3(landmarks.spawn.origin.x, 0, landmarks.spawn.origin.z)
+	var hamlet := Vector3.ZERO
 	var p := world.poi("hamlet")
 	if not p.is_empty():
 		hamlet = Vector3(p.x, 0, p.z)
 	var cands := _dead_ends()
 	# special spots first
-	if landmarks.monolith_pos != Vector3.ZERO:
-		out["light_bar"] = _dry_near(landmarks.monolith_pos, 22.0)
+	var mono := world.poi("monolith")
+	if not mono.is_empty():
+		out["light_bar"] = _dry_near(Vector3(mono.x, 0, mono.z), 22.0)
 	var pit := world.poi("floating_rock")
 	if not pit.is_empty():
 		var rp := Vector3(pit.x, 0, pit.z)
@@ -96,6 +98,10 @@ func _place() -> Dictionary:
 	chosen.sort_custom(func(a, b): return a.distance_to(hamlet) < b.distance_to(hamlet))
 	for i in mini(chosen.size(), ORDER.size()):
 		out[ORDER[i]] = chosen[i]
+	var manual: Dictionary = world.meta.get("caches", {})
+	for k in manual:
+		if PartsCatalog.PARTS.has(k):
+			out[k] = Vector3(float(manual[k].x), 0, float(manual[k].z))
 	for k in out:
 		var v: Vector3 = out[k]
 		v.y = world.height_at(v.x, v.z)

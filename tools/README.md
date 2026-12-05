@@ -3,35 +3,72 @@
 `bake_slice.py` turns real open data into the game files in `data/slice/`. The baked files are
 committed, so you only need this to change the map.
 
-Scale: distances 1:10 and heights 1:4. The slice is 20 × 20 km of real land (lat 46.02–46.20,
-lon 12.74–13.00), around the Tagliamento near Spilimbergo and the magredi of the Cellina and
-Meduna. It becomes 2 × 2 km in the game.
+Scale: distances 1:10 and heights 1:4. The map is centred on lat 46.11, lon 12.87 (between
+Spilimbergo and the Cellina–Meduna magredi). `--size 2` (the current map) covers 40 × 40 km of real
+land (lat 45.93–46.29, lon 12.61–13.13): the Tagliamento from the Pinzano gorge down past
+Spilimbergo, the Cellina and Meduna magredi, the hills of San Daniele and the first Prealps to the
+north. It becomes 4 × 4 km in the game. `--size 1` is the original 20 km slice. Growing the map keeps
+the centre and the scale, so game coordinates and hand edits stay valid.
 
 ## 1. Get the source data
 
 ```sh
 mkdir -p ~/orsetto-data && cd ~/orsetto-data
-# Copernicus GLO-30 elevation tile (about 43 MB)
-curl -O https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E012_00_DEM/Copernicus_DSM_COG_10_N46_00_E012_00_DEM.tif
-# OpenStreetMap extract via Overpass (about 17 MB; retry later if the server is busy)
-curl -A "orsetto-bake" -o osm.json --data-urlencode 'data=[out:json][timeout:180];(
-way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|track|service)$"](46.02,12.74,46.20,13.0);
-way["natural"~"^(water|shingle|scrub|grassland|heath|wood|bare_rock|sand)$"](46.02,12.74,46.20,13.0);
-relation["natural"~"^(water|shingle|scrub|grassland|heath|wood)$"](46.02,12.74,46.20,13.0);
-way["waterway"~"^(riverbank|river|canal|stream)$"](46.02,12.74,46.20,13.0);
-way["landuse"~"^(forest|farmland|meadow|orchard|residential|industrial|quarry)$"](46.02,12.74,46.20,13.0);
-relation["landuse"~"^(forest|residential)$"](46.02,12.74,46.20,13.0);
-);out geom;' https://overpass-api.de/api/interpreter
+# Copernicus GLO-30 elevation tiles (about 40 MB each)
+for t in N45_00_E012_00 N45_00_E013_00 N46_00_E012_00 N46_00_E013_00; do
+  f=Copernicus_DSM_COG_10_${t}_DEM
+  curl -O https://copernicus-dem-30m.s3.amazonaws.com/$f/$f.tif
+done
+# OpenStreetMap via Overpass, in four quadrants (one big query times out), then merged
+T=path/to/repo/tools
+$T/fetch_osm.sh 45.93 12.61 46.11 12.87 osm_q_sw.json
+$T/fetch_osm.sh 45.93 12.87 46.11 13.13 osm_q_se.json
+$T/fetch_osm.sh 46.11 12.61 46.29 12.87 osm_q_nw.json
+$T/fetch_osm.sh 46.11 12.87 46.29 13.13 osm_q_ne.json
+python3 $T/merge_osm.py osm_40km.json osm_q_*.json
 ```
 
 ## 2. Bake
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-.venv/bin/python tools/bake_slice.py \
-  --dem ~/orsetto-data/Copernicus_DSM_COG_10_N46_00_E012_00_DEM.tif \
-  --osm ~/orsetto-data/osm.json --out data/slice --preview /tmp/slice_preview.png
+.venv/bin/python tools/bake_slice.py --size 2 \
+  --dem ~/orsetto-data/Copernicus_DSM_COG_10_N4*_DEM.tif \
+  --osm ~/orsetto-data/osm_40km.json --out data/slice --preview /tmp/slice_preview.png
+godot --headless --path . --import      # refresh the imported colour texture
 ```
+
+About 70 seconds for the 40 km map. Hand edits from `data/edits/edits.json` are applied if the file
+exists (`--edits` to use another file).
+
+## 3. Edit by hand: the map editor
+
+A developer tool, not part of the game (excluded from exports):
+
+```sh
+godot --path . res://editor/map_editor.tscn
+```
+
+It shows the baked map from above (colour, ground type or height view, with hill shading) and
+records edits in `data/edits/edits.json`, which the bake applies at the right stage, so roads get
+proper profiles, junctions and corridors, painted farmland gets fields and crops, and so on:
+
+| Tool | Edit |
+|---|---|
+| Raise, Lower, Flatten, Smooth | terrain brushes (Ctrl+click with Flatten picks the target height) |
+| Paint ground | land cover: meadow, farmland, magredi, gravel, woods, town |
+| Add water, Dry water | ponds and channels, or remove water |
+| Paint crops | maize, wheat, soy, bare soil, meadow, poplars (on fields) |
+| Draw road, Remove road | new roads and tracks (points snap to existing roads), drop real ones |
+| Add building, Remove buildings | houses and sheds (Q/E rotate) |
+| Add tree, Remove trees | single trees, or clear an area |
+| Move POI | the hamlet (game start), the monolith, the floating rock |
+| Place part | put an upgrade part's cache at a spot of your choice |
+| Erase edit | delete any hand edit |
+
+Mouse wheel zooms, middle or right drag pans, `[` `]` (or Shift+wheel) change the brush. Ctrl+Z and
+Ctrl+Shift+Z undo and redo, Ctrl+S saves, **F5 bakes** (runs the command above with the paths set in
+the panel), **F6 starts the game at the cursor** (`--spawn=x,z`, no save file involved).
 
 ## Outputs
 

@@ -42,6 +42,14 @@ func _ready() -> void:
 	# tests run as a custom SceneTree script: keep them away from the player's save
 	if get_tree().get_script() != null:
 		persist = false
+	# the map editor's "Play here": --spawn=x,z (no save file involved)
+	var dev_spawn := Vector2.INF
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--spawn="):
+			var xz := a.trim_prefix("--spawn=").split(",")
+			if xz.size() == 2:
+				dev_spawn = Vector2(float(xz[0]), float(xz[1]))
+				persist = false
 	var resumed := persist and progress.load_save()
 	time_weather = TimeWeather.new()
 	time_weather.name = "TimeWeather"
@@ -76,6 +84,8 @@ func _ready() -> void:
 	var start := landmarks.spawn
 	if resumed and progress.has_car_transform and world.in_bounds(progress.car_transform.origin.x, progress.car_transform.origin.z, 20.0):
 		start = progress.car_transform
+	if dev_spawn != Vector2.INF:
+		start = Transform3D(Basis.IDENTITY, Vector3(dev_spawn.x, 0, dev_spawn.y))
 	car = spawn_vehicle(1, start, true)
 	if resumed:
 		car.set_loadout_dict(progress.loadout)

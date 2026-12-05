@@ -4,6 +4,25 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.0: the map grows to 4 × 4 km, and a map editor
+- **Map 2× wider**: 40 × 40 km of real land (was 20 × 20), 4 × 4 km in the game, same centre and
+  scale so all game coordinates still hold. Adds the Pinzano gorge and the Tagliamento to the north,
+  the first Prealps, the San Daniele hills to the east, more of the Cellina–Meduna magredi to the
+  west and the plain to the south. 641 roads, 879 buildings, 73k trees, 59 bridges, 120 fords;
+  ground above road 6 of 138k samples, water above road 13 of 123k.
+- Bake: `--size k` (map multiplier around a fixed centre), elevation from any number of
+  Copernicus tiles stitched together, OSM fetched in quadrants and merged (`tools/fetch_osm.sh`,
+  `tools/merge_osm.py`). The 40 km bake takes about 70 s. Source data lives in `~/orsetto-data`.
+- Steep mountain streams (over 6% real slope) are dropped: in the compressed relief they became
+  staircases of flooded terraces.
+- **Map editor** (`editor/map_editor.tscn`, developer tool, excluded from exports): top-down
+  view with colour / ground / height modes and hill shading; tools for terrain brushes, ground,
+  water and crop paint, roads (draw, snap, remove), buildings, trees, POIs and part cache spots;
+  undo/redo; saves `data/edits/edits.json`; F5 bakes, F6 launches the game at the cursor
+  (`--spawn=x,z`). The bake applies the edits at the right stage (`tools/edits.py`), checked with
+  a test edit of each kind.
+- Part caches can be placed by hand (meta `caches`); placement code shared with the editor.
+
 ### v0.8.0: upgrades and saving
 - Crop removal: no crops within 20 m of any house (true distance from the footprint), and no
   crop patches or plots under 50 m². The hamlet's own buildings clear crops the same way at load.
