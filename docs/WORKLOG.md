@@ -4,6 +4,12 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.6: many routes, remembered discoveries
+- Timed runs: up to 12 routes at once, each with START n / FINISH n flags, its own best time and
+  ghost. Driving into any start circle arms that route; FLAG twice there deletes it. The map
+  shows S1/F1, S2/F2... Old single-route saves are converted. Test: `tests/runs_test.gd`.
+- The "?" marks of strange places found on the map are kept in the save, and the odometer too.
+
 ### v0.9.5: night and dust
 - After dark the monoliths' seams brighten and pulse slowly and cast a faint cold glow, and pale
   lights drift under the floating rock (fading in and out over ~20 s at dusk and dawn).

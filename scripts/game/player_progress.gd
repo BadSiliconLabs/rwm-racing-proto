@@ -19,6 +19,7 @@ var fuel := -1.0
 var time_of_day := -1.0
 var distance_km := 0.0
 var best_runs: Dictionary = {}
+var discovered: Dictionary = {}       ## strange places seen (map marks)
 
 
 func _init() -> void:
@@ -36,6 +37,7 @@ func reset() -> void:
 	time_of_day = -1.0
 	distance_km = 0.0
 	best_runs = {}
+	discovered = {}
 
 
 func owns(id: String) -> bool:
@@ -72,7 +74,7 @@ func to_dict() -> Dictionary:
 	return {
 		"v": VERSION, "owned": owned, "found": found, "loadout": loadout,
 		"car": [x.origin.x, x.origin.y, x.origin.z, x.basis.get_euler().y] if has_car_transform else [],
-		"fuel": fuel, "tod": time_of_day, "km": distance_km, "runs": best_runs,
+		"fuel": fuel, "tod": time_of_day, "km": distance_km, "runs": best_runs, "seen": discovered,
 	}
 
 
@@ -93,6 +95,7 @@ func from_dict(d: Dictionary) -> void:
 	time_of_day = float(d.get("tod", -1.0))
 	distance_km = float(d.get("km", 0.0))
 	best_runs = d.get("runs", {})
+	discovered = d.get("seen", {})
 
 
 func save() -> bool:

@@ -95,6 +95,7 @@ func _ready() -> void:
 			car.condition.fuel = minf(progress.fuel, car.tuning.fuel_capacity)
 		if progress.time_of_day >= 0.0:
 			time_weather.hours = progress.time_of_day
+		car.condition.odometer = progress.distance_km
 	caches.vehicle = car
 	radio.caches = caches
 	radio.progress = progress
@@ -125,6 +126,7 @@ func _ready() -> void:
 	map_view.vehicle = car
 	map_view.landmarks = landmarks
 	map_view.runs = runs
+	map_view._discovered = progress.discovered      # shared: marks survive a restart
 
 	dashboard.vehicle = car
 	dashboard.radio = radio
@@ -319,6 +321,7 @@ func _on_menu_action(what: String) -> void:
 		"reset_save":
 			PlayerProgress.delete_save()
 			progress.reset()
+			map_view._discovered = progress.discovered
 			car.set_loadout_dict({})
 			car.condition.fuel = car.tuning.fuel_capacity
 			caches.refresh()

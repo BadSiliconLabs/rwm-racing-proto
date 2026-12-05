@@ -109,10 +109,13 @@ func _draw() -> void:
 			var sp: Vector3 = landmarks.strange_places[key]
 			_mark(font, _to_screen(sp.x, sp.z, view, dst), "?", Color(0.15, 0.2, 0.35))
 	# timed-run flags
-	if runs and runs.state != RunManager.State.NO_ROUTE:
-		_mark(font, _to_screen(runs._start.x, runs._start.z, view, dst), "S", Color(0.1, 0.5, 0.2))
-		if runs.state != RunManager.State.START_PLACED:
-			_mark(font, _to_screen(runs._finish.x, runs._finish.z, view, dst), "F", Color(0.5, 0.1, 0.1))
+	if runs:
+		for i in runs.routes.size():
+			var r: Dictionary = runs.routes[i]
+			_mark(font, _to_screen(r.start.x, r.start.z, view, dst), "S%d" % (i + 1), Color(0.1, 0.5, 0.2))
+			_mark(font, _to_screen(r.finish.x, r.finish.z, view, dst), "F%d" % (i + 1), Color(0.5, 0.1, 0.1))
+		if runs.state == RunManager.State.START_PLACED:
+			_mark(font, _to_screen(runs._start.x, runs._start.z, view, dst), "S", Color(0.1, 0.5, 0.2))
 	# the car: an arrow pointing where it faces
 	var cp := _to_screen(car.x, car.z, view, dst)
 	var f := -vehicle.global_basis.z
