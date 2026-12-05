@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.3: lost T-junctions restored
+- A road that stops within 30 m of another road (a T-junction lost at 1:10) is extended to it, the
+  other road is split there and a proper junction patch is made, unless water is in the way:
+  22 restored (96 junctions now), 14 short ends remain (water between, or the end curls away).
+
 ### v0.9.2: gentler mountains, cleaner roads
 - Hills and the Prealps are compressed above the local valley floor (×0.4 above 3 m; the plain
   and valley bottoms keep their heights). Road samples steeper than 20%: 444 → 67, steepest 87% → 39%.

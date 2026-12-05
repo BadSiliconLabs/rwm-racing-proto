@@ -866,3 +866,68 @@ def remove_loops(pts, width, max_ahead=60):
                 changed = True
                 break
     return np.array(p)
+
+
+def connect_dead_ends(chains, clusters, max_dist=30.0, blocked=None):
+    """A road that stops short of another road (a T-junction lost at 1:10)
+    is extended to it, the other road is split there and a junction is made.
+    `blocked(p0, p1)` can veto an extension (e.g. one that crosses water).
+    Run after join_gaps (end-to-end gaps) and finalize_junctions. Returns
+    the number of new junctions."""
+    made = 0
+    for _ in range(200):
+        done = False
+        for ci, c in enumerate(chains):
+            if c["kind"] == "track" or len(c["pts"]) < 3:
+                continue
+            for which in ("start", "end"):
+                if c.get(which) is not None:
+                    continue
+                p = c["pts"] if which == "end" else c["pts"][::-1]
+                e = p[-1]
+                t = p[-1] - p[max(0, len(p) - 4)]
+                t = t / (np.hypot(*t) + 1e-9)
+                best = None
+                for oi, o in enumerate(chains):
+                    if oi == ci or o["kind"] == "track" or len(o["pts"]) < 12:
+                        continue
+                    q = o["pts"]
+                    d = np.hypot(q[:, 0] - e[0], q[:, 1] - e[1])
+                    k = int(np.argmin(d))
+                    if d[k] > max_dist or d[k] < 1.0:
+                        continue
+                    # the meeting point must be well inside the other road (its
+                    # ends are join_gaps' business) and roughly ahead of us
+                    along = np.r_[0.0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
+                    if along[k] < 14.0 or along[-1] - along[k] < 14.0:
+                        continue
+                    u = (q[k] - e) / d[k]
+                    if d[k] > 8.0 and u @ t < 0.3:
+                        continue
+                    if best is None or d[k] < best[0]:
+                        best = (d[k], oi, k)
+                if best is None:
+                    continue
+                _, oi, k = best
+                o = chains[oi]
+                jp = o["pts"][k].copy()
+                if blocked is not None and blocked(e, jp):
+                    continue
+                g = ("dj", made)
+                clusters[g] = jp
+                ext = resample(np.array([e, jp]), 2.0)
+                newp = np.concatenate([p, ext[1:]])
+                c["pts"] = newp if which == "end" else newp[::-1]
+                c[which] = g
+                a = dict(o, pts=o["pts"][:k + 1].copy(), end=g)
+                b = dict(o, pts=o["pts"][k:].copy(), start=g)
+                chains[oi] = a
+                chains.append(b)
+                made += 1
+                done = True
+                break
+            if done:
+                break
+        if not done:
+            break
+    return made

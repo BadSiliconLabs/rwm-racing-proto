@@ -32,7 +32,8 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] Full OpenStreetMap import of roads and rivers for the whole region
 - [x] Mountain compression above the valley floor (v0.9.2)
 - [ ] Hand-tuning of the height compression at key places (Carso edge); the map editor's terrain brushes can do it locally
-- [ ] Side roads that stop ~15 m short of the road they meet in the new areas (junction joining)
+- [ ] 14 road ends still stop short of the road they meet (water in between, or the end curls away);
+      fix by hand in the map editor (Draw road from the end to the road) or improve `connect_dead_ends`
 - [ ] Credits screen with OpenStreetMap / elevation data attribution
 
 ## Supernatural layer

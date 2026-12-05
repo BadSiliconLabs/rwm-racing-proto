@@ -28,20 +28,20 @@
     "9": "track"
   },
   "surface_pixels": {
-    "grass": 368561,
-    "asphalt": 464235,
-    "gravel": 548012,
-    "magredi": 650818,
-    "field": 9018226,
-    "water": 731213,
-    "deep_water": 414757,
-    "woods": 4097136,
-    "town": 415288,
-    "track": 68970
+    "grass": 367747,
+    "asphalt": 463504,
+    "gravel": 548116,
+    "magredi": 650911,
+    "field": 9018288,
+    "water": 725843,
+    "deep_water": 414297,
+    "woods": 4106600,
+    "town": 412928,
+    "track": 68982
   },
-  "trees": 73573,
-  "roads": 639,
-  "junctions": 74,
+  "trees": 73827,
+  "roads": 660,
+  "junctions": 96,
   "bridges": 59,
   "fords": 118,
   "pois": {

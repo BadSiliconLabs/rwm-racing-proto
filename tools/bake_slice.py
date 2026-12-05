@@ -591,7 +591,11 @@ def main():
                 stats["pushed"] += 1
     chains, clusters = net.finalize_junctions(chains, clusters)
     joined_r = net.join_gaps(chains)
-    print(f"  joined gaps: {joined_r} roads, {joined_t} tracks")
+    def _crosses_water(a, b):
+        q = net.resample(np.array([a, b]), 1.0)
+        return bool((net.sample(sd_t, q[:, 0], q[:, 1], SPACING) < 0.5).any())
+    tees = net.connect_dead_ends(chains, clusters, blocked=_crosses_water)
+    print(f"  joined gaps: {joined_r} roads, {joined_t} tracks; {tees} roads extended to a T-junction")
     for c in chains:
         c["pts"] = net.resample(c["pts"], 2.0)
     radius = net.trim_at_junctions(chains, clusters)
