@@ -4,6 +4,13 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.8: real place names
+- 393 towns, villages and hamlets from OpenStreetMap (`places_40km.json`). The paper map writes
+  their names (towns and villages at full view, hamlets too when zoomed; names that would overlap
+  are left out, like a printed map). Every town and village other than Spilimbergo gets a white
+  Italian town sign beside its main road ~45 m out, facing the traffic coming in (144 signs; the
+  spot is chosen by the bake, so startup cost is ~10 ms).
+
 ### v0.9.7: detail setting, credits
 - Pause menu: Detail (low / normal / high: view distance, tree and crop rings, sun shadows off on
   low) for older phones; Credits (map and elevation attribution, engine); the menu scrolls when

@@ -101,6 +101,33 @@ func _draw() -> void:
 	if zoomed:
 		_label(font, _to_screen(landmarks.fuel_zone.global_position.x, landmarks.fuel_zone.global_position.z, view, dst), "BENZINA", ink)
 		_label(font, _to_screen(landmarks.workshop_zone.global_position.x, landmarks.workshop_zone.global_position.z, view, dst), "OFFICINA", ink)
+	# villages and towns (hamlets only when zoomed in); a name that would overlap
+	# one already written is left out, like on a real road map
+	var used: Array[Rect2] = []
+	var hp0 := world.poi("hamlet")
+	if not hp0.is_empty():
+		var c0 := _to_screen(hp0.x, hp0.z, view, dst)
+		used.append(Rect2(c0 + Vector2(-60, -70 if zoomed else -40), Vector2(120, 34)))
+	for t in world.meta.get("towns", []):
+		if t.k == "hamlet" and not zoomed:
+			continue
+		if str(t.name) == landmarks.hamlet_name:
+			continue
+		var fs: int = 13 if t.k == "town" else (11 if t.k == "village" else 10)
+		var tp := _to_screen(t.x, t.z, view, dst)
+		if not dst.has_point(tp):
+			continue
+		var w := font.get_string_size(str(t.name), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var r := Rect2(tp + Vector2(-w * 0.5 - 3, -8 - fs - 2), Vector2(w + 6, fs + 14))
+		var clash := false
+		for u in used:
+			if u.intersects(r):
+				clash = true
+				break
+		if clash:
+			continue
+		used.append(r)
+		_label(font, tp, str(t.name), Color(0.3, 0.24, 0.16), fs)
 	var hp := world.poi("hamlet")
 	_label(font, _to_screen(hp.x, hp.z, view, dst) + Vector2(0, -48 if zoomed else -22), landmarks.hamlet_name.to_upper(), ink, 16)
 	# places you've found, marked like a pencil note

@@ -34,6 +34,7 @@ func build(w: SliceWorld) -> void:
 			_build_monolith(key)
 	_build_floating_rock()
 	strange_places["floating_rock"] = floating_rock_pos
+	_build_town_signs()
 
 
 func _process(dt: float) -> void:
@@ -319,14 +320,46 @@ func _bell_tower(pos: Vector3, along: Vector3) -> void:
 	add_child(mi)
 
 
-func _town_sign(pos: Vector3, facing: Vector3) -> void:
+func _town_sign(pos: Vector3, facing: Vector3, name := "") -> void:
+	if name == "":
+		name = hamlet_name
+	var text := name.to_upper()
+	var w := maxf(2.8, 0.36 * text.length() + 0.4)
 	var g := _ground(pos.x, pos.z)
 	var b := Basis.looking_at(-facing, Vector3.UP)
-	_static_box(self, Vector3(0.1, 2.2, 0.1), Transform3D(b, Vector3(pos.x, g + 1.1, pos.z) - b.x * 1.1), _mat(Color(0.5, 0.5, 0.5)))
-	_static_box(self, Vector3(0.1, 2.2, 0.1), Transform3D(b, Vector3(pos.x, g + 1.1, pos.z) + b.x * 1.1), _mat(Color(0.5, 0.5, 0.5)))
-	_static_box(self, Vector3(2.8, 0.8, 0.06), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _mat(Color(0.1, 0.1, 0.1)), false)
-	_static_box(self, Vector3(2.65, 0.66, 0.08), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _mat(Color(0.95, 0.95, 0.93)), false)
-	_label(Vector3(pos.x, g + 2.2, pos.z) + facing.normalized() * 0.06, hamlet_name.to_upper(), b, 0.5, Color(0.08, 0.08, 0.08))
+	var post := _mat(Color(0.5, 0.5, 0.5))
+	_static_box(self, Vector3(0.1, 2.2, 0.1), Transform3D(b, Vector3(pos.x, g + 1.1, pos.z) - b.x * (w * 0.4)), post)
+	_static_box(self, Vector3(0.1, 2.2, 0.1), Transform3D(b, Vector3(pos.x, g + 1.1, pos.z) + b.x * (w * 0.4)), post)
+	_static_box(self, Vector3(w, 0.8, 0.06), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _sign_black(), false)
+	_static_box(self, Vector3(w - 0.15, 0.66, 0.08), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _sign_white(), false)
+	_label(Vector3(pos.x, g + 2.2, pos.z) + facing.normalized() * 0.06, text, b, 0.5, Color(0.08, 0.08, 0.08))
+
+
+var _sign_mats := []
+
+
+func _sign_black() -> StandardMaterial3D:
+	if _sign_mats.is_empty():
+		_sign_mats = [_mat(Color(0.1, 0.1, 0.1)), _mat(Color(0.95, 0.95, 0.93))]
+	return _sign_mats[0]
+
+
+func _sign_white() -> StandardMaterial3D:
+	_sign_black()
+	return _sign_mats[1]
+
+
+## A town sign by the road at every other town and village on the map (spot
+## and direction chosen by the bake: the main road as you come in).
+func _build_town_signs() -> void:
+	var hp := world.poi("hamlet")
+	for t in world.meta.get("towns", []):
+		if not t.has("sign") or str(t.name) == hamlet_name:
+			continue
+		if not hp.is_empty() and Vector2(t.x - hp.x, t.z - hp.z).length() < 200.0:
+			continue
+		var sg: Array = t.sign
+		_town_sign(Vector3(sg[0], 0, sg[1]), Vector3(sg[2], 0, sg[3]), str(t.name))
 
 
 func _label(pos: Vector3, text: String, b: Basis, px: float, col: Color, outline := Color(0, 0, 0, 0)) -> void:

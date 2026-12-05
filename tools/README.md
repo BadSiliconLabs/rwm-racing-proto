@@ -26,6 +26,8 @@ $T/fetch_osm.sh 45.93 12.87 46.11 13.13 osm_q_se.json
 $T/fetch_osm.sh 46.11 12.61 46.29 12.87 osm_q_nw.json
 $T/fetch_osm.sh 46.11 12.87 46.29 13.13 osm_q_ne.json
 python3 $T/merge_osm.py osm_40km.json osm_q_*.json
+# town / village / hamlet names (map labels and town signs); found by the bake next to osm_40km.json
+curl -A "orsetto-bake" -o places_40km.json --data-urlencode 'data=[out:json][timeout:120];node["place"~"^(town|village|hamlet)$"](45.93,12.61,46.29,13.13);out;' https://overpass-api.de/api/interpreter
 ```
 
 ## 2. Bake

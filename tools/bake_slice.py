@@ -535,6 +535,29 @@ def find_pois(surf, h, quarries, road_d=None):
     return pois
 
 
+def load_places(args):
+    """Town, village and hamlet names inside the map, in game coordinates."""
+    path = args.places
+    if path is None:
+        base = os.path.basename(args.osm).replace("osm_", "places_")
+        cand = os.path.join(os.path.dirname(args.osm), base)
+        path = cand if os.path.exists(cand) else None
+    if not path or not os.path.exists(path):
+        return []
+    out = []
+    for e in json.load(open(path)).get("elements", []):
+        t = e.get("tags", {})
+        if "lat" not in e or not t.get("name") or t.get("place") not in ("town", "village", "hamlet"):
+            continue
+        x, y = lonlat_to_px(e["lon"], e["lat"])
+        if 30 <= x <= S - 30 and 30 <= y <= S - 30:
+            out.append({"name": t["name"], "k": t["place"], "x": round(x - S / 2, 1), "z": round(y - S / 2, 1)})
+    order = {"town": 0, "village": 1, "hamlet": 2}
+    out.sort(key=lambda p: (order[p["k"]], p["name"]))
+    print(f"  {len(out)} named places")
+    return out
+
+
 # --- main --------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
@@ -546,6 +569,7 @@ def main():
     ap.add_argument("--tertiary", action="store_true", help="also include tertiary roads")
     ap.add_argument("--size", type=int, default=1, help="map size multiplier (1 = 20 km real / 2 km game)")
     ap.add_argument("--edits", default="data/edits/edits.json", help="hand edits from the map editor")
+    ap.add_argument("--places", default=None, help="OSM place nodes (towns, villages); default: places_*.json next to --osm")
     args = ap.parse_args()
     set_size(args.size)
     args.max_track_km *= args.size * args.size
@@ -769,6 +793,29 @@ def main():
     for key, p_ in pois.items():
         if key.startswith("monolith") and len(trees):
             trees = trees[np.hypot(trees[:, 0] - p_["x"], trees[:, 1] - p_["z"]) > 16.0]
+    towns = load_places(args)
+    # where each town / village sign stands: on the main road ~45 m from the centre,
+    # beside the carriageway, facing the traffic heading in
+    road_pts = [(c["pts"], c["width"]) for c in all_chains if c["kind"] != "track" and len(c["pts"]) > 6]
+    if road_pts:
+        P = np.concatenate([p_ for p_, _ in road_pts])
+        T = np.concatenate([np.gradient(p_, axis=0) for p_, _ in road_pts])
+        W = np.concatenate([np.full(len(p_), w_) for p_, w_ in road_pts])
+        for t in towns:
+            if t["k"] == "hamlet":
+                continue
+            c = np.array([t["x"] + S / 2, t["z"] + S / 2])
+            d = np.hypot(*(P - c).T)
+            score = np.where(d < 120.0, np.abs(d - 45.0), np.inf)
+            i = int(np.argmin(score))
+            if not np.isfinite(score[i]):
+                continue
+            tang = T[i] / (np.hypot(*T[i]) + 1e-9)
+            to_c = (c - P[i]) / (d[i] + 1e-9)
+            facing = -tang if tang @ to_c > 0 else tang
+            side = np.array([-tang[1], tang[0]])
+            at = P[i] + side * (W[i] * 0.5 + 2.0)
+            t["sign"] = [round(float(at[0] - S / 2), 1), round(float(at[1] - S / 2), 1), round(float(facing[0]), 3), round(float(facing[1]), 3)]
     pois = ed.apply_pois(pois, edits, lambda x, z: float(h[int(np.clip((z + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((x + GAME_SIZE / 2) / SPACING, 0, N - 1))]))
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))
@@ -799,6 +846,7 @@ def main():
         "junctions": len(junc_json), "bridges": stats["bridges"], "fords": stats["fords"],
         "pois": pois,
         "caches": edits["caches"],
+        "towns": towns,
         "edits_applied": {k: len(edits[k]) for k in ed.SECTIONS},
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
     }
