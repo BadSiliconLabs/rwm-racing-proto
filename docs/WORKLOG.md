@@ -4,6 +4,11 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.1: pause menu
+- Esc, gamepad Start or the new MENU touch button opens a pause menu: back to driving, pixel
+  look, tilt steering, master / engine / radio volume (kept in `user://settings.cfg`), tow back
+  to Spilimbergo, start over (forgets found parts; asks twice), quit (desktop).
+
 ### v0.9.0: the map grows to 4 × 4 km, and a map editor
 - **Map 2× wider**: 40 × 40 km of real land (was 20 × 20), 4 × 4 km in the game, same centre and
   scale so all game coordinates still hold. Adds the Pinzano gorge and the Tagliamento to the north,

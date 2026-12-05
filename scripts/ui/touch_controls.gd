@@ -16,7 +16,7 @@ var tilt_steering: bool = false
 const STICK_RANGE := 110.0
 const TILT_FULL_LOCK := 0.45   # fraction of g for full steering lock
 const HOLD_ROLES := ["gas", "brake", "drift"]
-const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset", "map", "cam"]
+const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset", "map", "cam", "menu"]
 ## While the free camera flies, only the top buttons react (drags go to the camera).
 var buttons_only := false
 
@@ -74,9 +74,9 @@ func _layout() -> void:
 		"brake": {"c": gas + Vector2(-r_big - r_mid - 30.0 * u, 25.0 * u), "r": r_mid, "label": "BRAKE", "col": Color(0.9, 0.3, 0.25)},
 		"drift": {"c": gas + Vector2(-r_big * 0.4, -r_big - r_mid - 20.0 * u), "r": r_mid * 0.85, "label": "H-BRAKE", "col": Color(0.95, 0.75, 0.2)},
 	}
-	var labels := {"flag": "FLAG", "radio": "RADIO", "lights": "LIGHTS", "tilt": "TILT", "reset": "RESET", "map": "MAP", "cam": "CAM"}
+	var labels := {"flag": "FLAG", "radio": "RADIO", "lights": "LIGHTS", "tilt": "TILT", "reset": "RESET", "map": "MAP", "cam": "CAM", "menu": "MENU"}
 	var x := s.x - m - r_small
-	for role in ["reset", "tilt", "lights", "radio", "flag", "map", "cam"]:
+	for role in ["reset", "tilt", "lights", "radio", "flag", "map", "cam", "menu"]:
 		_buttons[role] = {"c": Vector2(x, m + r_small), "r": r_small, "label": labels[role], "col": Color(0.75, 0.75, 0.75)}
 		x -= r_small * 2.0 + 14.0 * u
 	queue_redraw()

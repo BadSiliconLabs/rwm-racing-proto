@@ -27,7 +27,9 @@ For reference, **Milestone 1** (the vertical slice) covers only:
   - [ ] **Collio and the east**: vineyard hills, winding lanes, old border posts
   - [ ] **Prealps and Carnia**: mountain passes and snow, forming the northern edge of the map
 - [ ] Remaining towns and villages (Udine as a small town, hamlets with bell towers, empty industrial sheds)
-- [ ] Full OpenStreetMap import of roads and rivers, downscaled, then hand-authored on top
+- [x] Map grown to 40 × 40 km real (4 × 4 km in game) around the first slice (v0.9)
+- [x] Map editor for hand edits on top of the real data (v0.9)
+- [ ] Full OpenStreetMap import of roads and rivers for the whole region
 - [ ] Hand-tuning of the height compression (about 1:3–1:4) at key places: Carso edge, mountains
 - [ ] Credits screen with OpenStreetMap / elevation data attribution
 
@@ -88,8 +90,8 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 - [x] Saving and loading: automatic, the car is saved where it stands (v0.8)
 - [x] Upgrade acquisition: parts are found in the world (wrecks, sheds, tarps), no money (v0.8)
-- [ ] Settings entry to reset the save
-- [ ] Settings menu: graphics quality, pixel shader on/off, controls, tilt steering, audio
+- [x] Pause menu with settings: pixel look, tilt steering, volumes, tow home, start over (v0.9.1)
+- [ ] More settings: graphics quality / render scale, control remapping
 
 ## Audio
 

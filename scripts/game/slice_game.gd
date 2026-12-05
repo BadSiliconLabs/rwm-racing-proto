@@ -28,6 +28,7 @@ var progress := PlayerProgress.new()
 ## Load and write the save file. Off when a test script drives the game.
 var persist := true
 var pixel_mode := true
+var menu: PauseMenu
 var _autosave := 0.0
 
 var _stopped_in_shop := 0.0
@@ -135,6 +136,15 @@ func _ready() -> void:
 	credits.text = world.meta.get("attribution", "")
 	get_tree().create_timer(10.0).timeout.connect(func(): credits.visible = false)
 	_set_pixel_mode(true)
+	menu = PauseMenu.new()
+	menu.name = "PauseMenu"
+	$UI.add_child(menu)
+	menu.setting_changed.connect(_apply_setting)
+	menu.action.connect(_on_menu_action)
+	if persist:
+		var st := PauseMenu.load_settings()
+		for k in st:
+			_apply_setting(k, st[k])
 
 
 func spawn_vehicle(peer_id: int, xf: Transform3D, is_local: bool) -> ArcadeVehicle:
@@ -178,7 +188,11 @@ func _set_pixel_mode(on: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_pixel"):
+	var start_btn: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START
+	if (event.is_action_pressed("ui_cancel") or start_btn) and not garage.visible and not map_view.visible and not menu.visible:
+		menu.open()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("toggle_pixel"):
 		_set_pixel_mode(not pixel_mode)
 	elif event.is_action_pressed("free_camera"):
 		toggle_free_camera()
@@ -200,6 +214,8 @@ func _process(_dt: float) -> void:
 		map_view.toggle()
 	if touch.consume("cam"):
 		toggle_free_camera()
+	if touch.consume("menu"):
+		menu.open()
 
 
 func _physics_process(dt: float) -> void:
@@ -275,3 +291,49 @@ func save_game() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		save_game()
+
+
+func _apply_setting(key: String, v: Variant) -> void:
+	match key:
+		"pixel":
+			_set_pixel_mode(bool(v))
+		"tilt":
+			touch.tilt_steering = bool(v)
+		"master":
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(float(v), 0.001)))
+		"engine":
+			var ea := car.get_node_or_null("EngineAudio") as AudioStreamPlayer
+			if ea:
+				ea.volume_db = -4.0 + linear_to_db(maxf(float(v), 0.001))
+		"radio":
+			if radio:
+				radio.volume_db = -9.0 + linear_to_db(maxf(float(v), 0.001))
+
+
+func _on_menu_action(what: String) -> void:
+	match what:
+		"home":
+			_teleport(landmarks.spawn)
+			dashboard.lcd_message("TOWED HOME\nSpilimbergo", 3.0)
+		"reset_save":
+			PlayerProgress.delete_save()
+			progress.reset()
+			car.set_loadout_dict({})
+			car.condition.fuel = car.tuning.fuel_capacity
+			caches.refresh()
+			_teleport(landmarks.spawn)
+			save_game()
+			dashboard.lcd_message("A NEW START\nthe parts are out there again", 4.0)
+		"quit":
+			save_game()
+			get_tree().quit()
+
+
+func _teleport(xf: Transform3D) -> void:
+	var st := car.get_state()
+	xf.origin.y = maxf(world.height_at(xf.origin.x, xf.origin.z) + 1.0, xf.origin.y)
+	st.transform = xf
+	st.linear_velocity = Vector3.ZERO
+	st.angular_velocity = Vector3.ZERO
+	car.set_state(st)
+	streamer.prime(xf.origin)

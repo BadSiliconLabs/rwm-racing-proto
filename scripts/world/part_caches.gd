@@ -259,6 +259,14 @@ func _build_cache(c: Dictionary) -> void:
 	c.loot = loot
 
 
+## Show or hide each cache's loot to match the progress (after a reset).
+func refresh() -> void:
+	for id in caches:
+		var loot: Node3D = caches[id].get("loot")
+		if loot:
+			loot.visible = not progress.is_found(id)
+
+
 func _empty(c: Dictionary) -> void:
 	var loot: Node3D = c.get("loot")
 	if loot:
