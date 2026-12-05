@@ -59,8 +59,8 @@ func _process(_dt: float) -> void:
 	if vehicle == null or landmarks == null:
 		return
 	var p := vehicle.global_position
-	for key in ["monolith", "floating_rock"]:
-		var pos: Vector3 = landmarks.monolith_pos if key == "monolith" else landmarks.floating_rock_pos
+	for key in landmarks.strange_places:
+		var pos: Vector3 = landmarks.strange_places[key]
 		if not _discovered.has(key) and Vector2(p.x - pos.x, p.z - pos.z).length() < DISCOVER_RADIUS:
 			_discovered[key] = true
 	if visible:
@@ -104,10 +104,10 @@ func _draw() -> void:
 	var hp := world.poi("hamlet")
 	_label(font, _to_screen(hp.x, hp.z, view, dst) + Vector2(0, -48 if zoomed else -22), landmarks.hamlet_name.to_upper(), ink, 16)
 	# places you've found, marked like a pencil note
-	if _discovered.has("monolith"):
-		_mark(font, _to_screen(landmarks.monolith_pos.x, landmarks.monolith_pos.z, view, dst), "?", Color(0.15, 0.2, 0.35))
-	if _discovered.has("floating_rock"):
-		_mark(font, _to_screen(landmarks.floating_rock_pos.x, landmarks.floating_rock_pos.z, view, dst), "?", Color(0.15, 0.2, 0.35))
+	for key in landmarks.strange_places:
+		if _discovered.has(key):
+			var sp: Vector3 = landmarks.strange_places[key]
+			_mark(font, _to_screen(sp.x, sp.z, view, dst), "?", Color(0.15, 0.2, 0.35))
 	# timed-run flags
 	if runs and runs.state != RunManager.State.NO_ROUTE:
 		_mark(font, _to_screen(runs._start.x, runs._start.z, view, dst), "S", Color(0.1, 0.5, 0.2))

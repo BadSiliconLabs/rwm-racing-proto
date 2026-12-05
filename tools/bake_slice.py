@@ -480,7 +480,7 @@ def place_trees(surf, h_real, road_d, rng, poplars, crop, ditch_s):
     return np.array(trees, dtype=np.float32)
 
 
-def find_pois(surf, h, quarries):
+def find_pois(surf, h, quarries, road_d=None):
     def to_world(px, py):
         return float(px - S / 2), float(py - S / 2)
 
@@ -504,6 +504,34 @@ def find_pois(surf, h, quarries):
         q = max(quarries, key=area)
         wx, wz = to_world(sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))
         pois["floating_rock"] = {"x": wx, "z": wz, "y": height_at(wx, wz), "pit_area_m2": area(q)}
+    # more monoliths on bigger maps, each as far as possible from the other
+    # strange places: on a hill near a road or track, on a gravel bar, in the fields
+    if road_d is not None and GAME_SIZE > 2048:
+        taken = [np.array([p["x"], p["z"]]) for p in pois.values()]
+        m = 150
+        yy, xx = np.mgrid[m:S - m:8, m:S - m:8]
+        gx = np.clip((xx / SPACING).astype(int), 0, N - 1)
+        gy = np.clip((yy / SPACING).astype(int), 0, N - 1)
+        hh = h[gy, gx]
+        near_road = road_d[gy, gx] < 120.0
+        def far_from_taken(mask):
+            if not mask.any():
+                return None
+            d = np.full(mask.shape, np.inf)
+            for t in taken:
+                d = np.minimum(d, np.hypot(xx - S / 2 - t[0], yy - S / 2 - t[1]))
+            d = np.where(mask, d, -1)
+            i = np.unravel_index(np.argmax(d), d.shape)
+            return (float(xx[i] - S / 2), float(yy[i] - S / 2)) if d[i] > 600 else None
+        dry = surf[yy, xx]
+        inner = np.hypot(xx - S / 2, yy - S / 2) < S * 0.42
+        hill = near_road & (hh > np.percentile(hh, 90)) & inner
+        low = hh < np.percentile(hh, 50)
+        for key, mask in (("monolith_hill", hill), ("monolith_river", (dry == 2) & low & inner), ("monolith_fields", (dry == 4) & inner)):
+            at = far_from_taken(mask)
+            if at:
+                pois[key] = {"x": at[0], "z": at[1], "y": height_at(*at)}
+                taken.append(np.array(at))
     return pois
 
 
@@ -737,7 +765,10 @@ def main():
     json.dump(buildings, open(os.path.join(args.out, "buildings.json"), "w"), separators=(",", ":"))
     trees = place_trees(surf, h_real, road_d, rng, farm.poplar_lattice(ids, crop, pu, pv), crop, ditch_s | bld.footprint_mask(buildings, S, margin=3.0))
     trees = ed.apply_trees(trees, edits)
-    pois = find_pois(surf, h, quarries)
+    pois = find_pois(surf, h, quarries, road_d)
+    for key, p_ in pois.items():
+        if key.startswith("monolith") and len(trees):
+            trees = trees[np.hypot(trees[:, 0] - p_["x"], trees[:, 1] - p_["z"]) > 16.0]
     pois = ed.apply_pois(pois, edits, lambda x, z: float(h[int(np.clip((z + GAME_SIZE / 2) / SPACING, 0, N - 1)), int(np.clip((x + GAME_SIZE / 2) / SPACING, 0, N - 1))]))
 
     h.astype(np.float32).tofile(os.path.join(args.out, "height.bin"))

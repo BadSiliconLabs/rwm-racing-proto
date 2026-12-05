@@ -92,7 +92,8 @@ func _process(dt: float) -> void:
 	var p := vehicle.global_position
 	var near := INF
 	if landmarks:
-		near = minf(p.distance_to(landmarks.monolith_pos), p.distance_to(landmarks.floating_rock_pos))
+		for key in landmarks.strange_places:
+			near = minf(near, p.distance_to(landmarks.strange_places[key]))
 	interference = clampf(1.0 - near / 260.0, 0.0, 1.0)
 	_numbers_strength = clampf(1.0 - near / 700.0, 0.0, 1.0)
 	_line_timer -= dt

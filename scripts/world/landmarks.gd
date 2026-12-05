@@ -7,6 +7,8 @@ var world: SliceWorld
 var fuel_zone: Area3D
 var workshop_zone: Area3D
 var monolith_pos := Vector3.ZERO
+## Every strange place (monoliths, the floating rock): poi key -> position.
+var strange_places := {}
 var floating_rock_pos := Vector3.ZERO
 var spawn := Transform3D.IDENTITY
 var hamlet_name := ""
@@ -19,8 +21,12 @@ var _t := 0.0
 func build(w: SliceWorld) -> void:
 	world = w
 	_build_hamlet()
-	_build_monolith()
+	_build_monolith("monolith")
+	for key in world.meta.get("pois", {}):
+		if key.begins_with("monolith_"):
+			_build_monolith(key)
 	_build_floating_rock()
+	strange_places["floating_rock"] = floating_rock_pos
 
 
 func _process(dt: float) -> void:
@@ -331,14 +337,22 @@ func _zone(pos: Vector3, size: Vector3, b: Basis, kind: String) -> Area3D:
 # =============================================================================
 # Supernatural
 # =============================================================================
-func _build_monolith() -> void:
-	var p := world.poi("monolith")
+func _build_monolith(key: String) -> void:
+	var p := world.poi(key)
+	if p.is_empty():
+		return
 	var g := _ground(p.x, p.z)
-	monolith_pos = Vector3(p.x, g, p.z)
+	var pos := Vector3(p.x, g, p.z)
+	if key == "monolith":
+		monolith_pos = pos
+	strange_places[key] = pos
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
 	var root := Node3D.new()
-	root.name = "Monolith"
-	root.position = monolith_pos
-	root.rotation = Vector3(deg_to_rad(2.5), deg_to_rad(23.0), deg_to_rad(-1.5))
+	root.name = key.capitalize().replace(" ", "")
+	root.position = pos
+	root.rotation = Vector3(deg_to_rad(rng.randf_range(-3, 3)), rng.randf_range(0, TAU), deg_to_rad(rng.randf_range(-3, 3)))
+	world.clear_crops_around(pos, Basis.IDENTITY, 12.0, 12.0, 3.0)
 	add_child(root)
 	var stone := StandardMaterial3D.new()
 	stone.albedo_color = Color(0.1, 0.11, 0.13)
@@ -356,13 +370,11 @@ func _build_monolith() -> void:
 	seam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_static_box(root, Vector3(0.06, 15.0, 0.02), Transform3D(Basis(), Vector3(0.4, 8.0, 0.56)), seam, false)
 	# a loose ring of pale stones around it
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
 	var pale := _mat(Color(0.8, 0.78, 0.72))
 	for i in 14:
 		var a := TAU * i / 14.0 + rng.randf_range(-0.1, 0.1)
 		var r := rng.randf_range(9.0, 11.0)
-		var sp := monolith_pos + Vector3(cos(a) * r, 0, sin(a) * r)
+		var sp := pos + Vector3(cos(a) * r, 0, sin(a) * r)
 		var s := rng.randf_range(0.4, 0.9)
 		_static_box(self, Vector3(s, s * 0.7, s), Transform3D(Basis(Vector3.UP, a), Vector3(sp.x, _ground(sp.x, sp.z) + s * 0.25, sp.z)), pale, false)
 

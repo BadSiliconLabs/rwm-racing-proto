@@ -38,7 +38,7 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 ## Supernatural layer
 
-- [ ] More monoliths across the map (Milestone 1 has one)
+- [x] More monoliths across the map: four now (v0.9.4)
 - [ ] Floating rocks above the Carso doline, with the link to the missing earth shown, never stated
 - [ ] Sky islands (late-game places)
 - [ ] Small wrongnesses: radio static near monoliths, roads ending in mid-air, a ghost car on empty straights
