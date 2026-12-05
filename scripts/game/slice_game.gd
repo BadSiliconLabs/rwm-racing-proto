@@ -74,6 +74,7 @@ func _ready() -> void:
 
 	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
+	landmarks.time_weather = time_weather
 	world_root.add_child(landmarks)
 	landmarks.build(world)
 

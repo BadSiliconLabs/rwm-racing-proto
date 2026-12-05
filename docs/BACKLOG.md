@@ -61,7 +61,8 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 - [ ] Summer thunderstorms: wet grip, rising rivers, gravel channels that change
 - [ ] Snow in the mountains and on the high Carso; passes that close and open
 - [ ] Seasons (open question: one fixed season or a cycle through the year)
-- [ ] Things that only appear at night
+- [x] Things that only appear at night: glowing monolith seams, lights under the floating rock (v0.9.5)
+- [ ] More night-only things
 
 ## Diegetic storytelling
 
@@ -126,7 +127,6 @@ For reference, **Milestone 1** (the vertical slice) covers only:
       or tilt direction.
 - [ ] Engine and radio audio are synthesised per sample in GDScript. They are placeholders and may be
       heavy on low-end phones; replace them with sampled loops.
-- [ ] Dust puffs have a hard flat bottom where they cut into the ground (needs soft particles).
 - [ ] The hamlet is sparse; houses that would touch the curving road are moved back or dropped.
 - [ ] The monolith sits at the edge of the magredi, so the nearby ground is mostly fields.
 - [ ] Part damage is switched off because it didn't feel good. It needs a redesign before

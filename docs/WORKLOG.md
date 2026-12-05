@@ -4,6 +4,12 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.9.5: night and dust
+- After dark the monoliths' seams brighten and pulse slowly and cast a faint cold glow, and pale
+  lights drift under the floating rock (fading in and out over ~20 s at dusk and dawn).
+- Dust puffs and water splashes fade where they meet the ground (soft particles), instead of a
+  hard flat cut.
+
 ### v0.9.4: wind in the trees and the crops, three more monoliths
 - Tree crowns lean downwind and sway with gusts (the top moves most); waves roll over standing
   crops, with a lighter crest, stronger on windy afternoons. Driven by the game's wind through a

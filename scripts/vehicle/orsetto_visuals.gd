@@ -294,6 +294,8 @@ func _build_splash() -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = _soft_dot()
+	m.proximity_fade_enabled = true
+	m.proximity_fade_distance = 0.4
 	qm.material = m
 	_splash.mesh = qm
 	_splash.direction = Vector3(0, 1, 0)

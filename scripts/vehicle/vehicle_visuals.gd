@@ -152,6 +152,9 @@ func _build_wheels() -> void:
 	smoke_mat.vertex_color_use_as_albedo = true
 	smoke_mat.albedo_texture = _soft_dot()
 	smoke_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# soft bottom where a puff meets the ground (no hard flat cut)
+	smoke_mat.proximity_fade_enabled = true
+	smoke_mat.proximity_fade_distance = 0.7
 	_spark_mat = StandardMaterial3D.new()
 	_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES

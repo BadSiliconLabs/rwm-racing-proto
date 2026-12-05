@@ -16,6 +16,13 @@ var hamlet_name := ""
 var _rock: Node3D
 var _rock_base_y := 0.0
 var _t := 0.0
+## Set by the game: at night the strange places wake up a little.
+var time_weather: TimeWeather
+var _night := 0.0
+var _seams: Array[StandardMaterial3D] = []
+var _mono_lights: Array[OmniLight3D] = []
+var _wisps: Array[MeshInstance3D] = []
+var _wisp_mat: StandardMaterial3D
 
 
 func build(w: SliceWorld) -> void:
@@ -34,6 +41,24 @@ func _process(dt: float) -> void:
 	if _rock:
 		_rock.position.y = _rock_base_y + sin(_t * 0.35) * 0.7
 		_rock.rotation.y += dt * 0.03
+	# night: seams brighten and pulse, a faint glow, pale lights under the rock
+	var target := 1.0 if time_weather and time_weather.is_night() else 0.0
+	_night = move_toward(_night, target, dt * 0.05)
+	var pulse := 0.5 + 0.5 * sin(_t * 0.7)
+	for m in _seams:
+		m.emission_energy_multiplier = lerpf(1.4, 4.5 + 2.0 * pulse, _night)
+	for l in _mono_lights:
+		l.visible = _night > 0.02
+		l.light_energy = _night * (0.9 + 0.5 * pulse)
+	if _wisp_mat:
+		_wisp_mat.albedo_color.a = _night * 0.85
+		_wisp_mat.emission_energy_multiplier = 2.0 * _night
+		for i in _wisps.size():
+			var w := _wisps[i]
+			w.visible = _night > 0.02
+			var a := _t * (0.05 + 0.013 * i) + i * 1.7
+			var r := 6.0 + 5.0 * sin(_t * 0.09 + i)
+			w.position = floating_rock_pos + Vector3(cos(a) * r, -16.0 + 7.0 * sin(_t * 0.13 + i * 2.1), sin(a) * r)
 
 
 # =============================================================================
@@ -368,6 +393,18 @@ func _build_monolith(key: String) -> void:
 	seam.emission = Color(0.55, 0.85, 0.9)
 	seam.emission_energy_multiplier = 1.4
 	seam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_seams.append(seam)
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0.6, 7.0, 1.2)
+	glow.omni_range = 22.0
+	glow.light_color = Color(0.55, 0.85, 0.9)
+	glow.light_energy = 0.0
+	glow.visible = false
+	glow.distance_fade_enabled = true
+	glow.distance_fade_begin = 150.0
+	glow.distance_fade_length = 40.0
+	root.add_child(glow)
+	_mono_lights.append(glow)
 	_static_box(root, Vector3(0.06, 15.0, 0.02), Transform3D(Basis(), Vector3(0.4, 8.0, 0.56)), seam, false)
 	# a loose ring of pale stones around it
 	var pale := _mat(Color(0.8, 0.78, 0.72))
@@ -424,6 +461,26 @@ func _build_floating_rock() -> void:
 	_rock.position = floating_rock_pos
 	_rock_base_y = floating_rock_pos.y
 	add_child(_rock)
+	# pale lights that drift under the rock after dark
+	_wisp_mat = StandardMaterial3D.new()
+	_wisp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_wisp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_wisp_mat.albedo_color = Color(0.8, 0.95, 1.0, 0.0)
+	_wisp_mat.emission_enabled = true
+	_wisp_mat.emission = Color(0.7, 0.9, 1.0)
+	var wm := SphereMesh.new()
+	wm.radius = 0.25
+	wm.height = 0.5
+	wm.radial_segments = 6
+	wm.rings = 3
+	for i in 7:
+		var w := MeshInstance3D.new()
+		w.mesh = wm
+		w.material_override = _wisp_mat
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w.visible = false
+		add_child(w)
+		_wisps.append(w)
 	var top := _mat(Color(0.48, 0.5, 0.36))
 	var earth := _mat(Color(0.55, 0.5, 0.42))
 	var big := MeshInstance3D.new()
