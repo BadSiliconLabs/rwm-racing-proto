@@ -35,14 +35,18 @@ func build(w: SliceWorld) -> void:
 			_build_monolith(key)
 	_build_floating_rock()
 	strange_places["floating_rock"] = floating_rock_pos
+	var n0 := get_child_count()
 	_build_town_signs()
 	_build_direction_signs()
+	_fade_out(n0, 250.0)        # signs: small, many; only drawn near the car
+	n0 = get_child_count()
 	for t in world.meta.get("towns", []):
 		if t.has("pump"):
 			var q: Array = t.pump
 			var pos := Vector3(q[0], 0, q[1])
 			world.clear_crops_around(pos, Basis.IDENTITY, 12.0, 12.0, 2.0)
 			_petrol_station(pos, Vector3(q[2], 0, q[3]), Vector3(q[4], 0, q[5]))
+	_fade_out(n0, 500.0)
 
 
 func _process(dt: float) -> void:
@@ -403,6 +407,17 @@ func _label(pos: Vector3, text: String, b: Basis, px: float, col: Color, outline
 	l.double_sided = true
 	l.transform = Transform3D(b, pos)
 	add_child(l)
+
+
+## Draw distance for everything added since child `from` (mobile: fewer draw calls).
+func _fade_out(from: int, dist: float) -> void:
+	for i in range(from, get_child_count()):
+		var n := get_child(i)
+		for g in [n] + n.find_children("*", "GeometryInstance3D", true, false):
+			if g is GeometryInstance3D:
+				(g as GeometryInstance3D).visibility_range_end = dist
+				(g as GeometryInstance3D).visibility_range_end_margin = dist * 0.1
+				(g as GeometryInstance3D).visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 
 func _zone(pos: Vector3, size: Vector3, b: Basis, kind: String) -> Area3D:

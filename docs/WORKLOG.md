@@ -29,6 +29,10 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### v0.10.1: draw distances
+- Town and direction signs are drawn only within 250 m, the new petrol stations within 500 m and
+  part caches within 300 m: draw calls at the start view 543 → 402 (desktop measurement).
+
 ### Map editor: move tool, editor test
 - "Move edit": drag any hand edit (brush circle, added building or tree, a point of a drawn road,
   a POI or a part spot); undoable. `tests/editor_test.gd` checks preview, pick, drag, erase, undo

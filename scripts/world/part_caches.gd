@@ -257,6 +257,9 @@ func _build_cache(c: Dictionary) -> void:
 	loot.add_child(light)
 	c.node = root
 	c.loot = loot
+	# small things: only drawn within 300 m (the lamp's light fades at 70 m anyway)
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).visibility_range_end = 300.0
 
 
 ## Show or hide each cache's loot to match the progress (after a reset).
