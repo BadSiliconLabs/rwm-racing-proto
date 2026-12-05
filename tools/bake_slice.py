@@ -768,6 +768,7 @@ def main():
         "junctions": len(junc_json), "bridges": stats["bridges"], "fords": stats["fords"],
         "pois": pois,
         "caches": edits["caches"],
+        "edits_applied": {k: len(edits[k]) for k in ed.SECTIONS},
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",
     }
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"), indent=2)

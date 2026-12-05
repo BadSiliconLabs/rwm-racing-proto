@@ -4,6 +4,12 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: upgrades, saving, map editor
 
+### Map editor: live terrain preview
+- Terrain brushes (raise, lower, flatten, smooth) show at once in the hill shading, contours and
+  height readout; the bake records which edits it applied (`meta.edits_applied`), so the editor
+  previews only the newer ones. Height view spreads its colours over the plain, contours every 2 m.
+- Bake from the editor tested end to end (same output as the command line, then reimport).
+
 ### v0.9.3: lost T-junctions restored
 - A road that stops within 30 m of another road (a T-junction lost at 1:10) is extended to it, the
   other road is split there and a proper junction patch is made, unless water is in the way:

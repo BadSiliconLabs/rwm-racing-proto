@@ -34,7 +34,12 @@ var size := 2048.0
 var half := 1024.0
 var grid := 1025
 var spacing := 2.0
-var heights := PackedFloat32Array()
+var heights := PackedFloat32Array()        ## baked heights + preview of terrain edits not baked yet
+var base_heights := PackedFloat32Array()   ## as baked
+var baked_terrain := 0                     ## how many terrain edits the bake already applied
+var _height_img: Image
+var _height_tex: ImageTexture
+var _preview_dirty := false
 var surface := PackedByteArray()
 var roads := []             ## {k, w, pts: PackedVector2Array, br, fd}
 var buildings := []
@@ -111,7 +116,9 @@ func reload_all() -> void:
 	half = size * 0.5
 	grid = int(meta.grid)
 	spacing = meta.spacing
-	heights = FileAccess.get_file_as_bytes(dir + "height.bin").to_float32_array()
+	base_heights = FileAccess.get_file_as_bytes(dir + "height.bin").to_float32_array()
+	heights = base_heights.duplicate()
+	baked_terrain = int(meta.get("edits_applied", {}).get("terrain", 0))
 	surface = FileAccess.get_file_as_bytes(dir + "surface.bin")
 	trees = FileAccess.get_file_as_bytes(dir + "trees.bin").to_float32_array()
 	var water := FileAccess.get_file_as_bytes(dir + "water.bin")
@@ -130,8 +137,9 @@ func reload_all() -> void:
 	# textures
 	var col := Image.load_from_file(dir + "color.png")
 	map_mat.set_shader_parameter("color_tex", ImageTexture.create_from_image(col))
-	var himg := Image.create_from_data(grid, grid, false, Image.FORMAT_RF, heights.to_byte_array())
-	map_mat.set_shader_parameter("height_tex", ImageTexture.create_from_image(himg))
+	_height_img = Image.create_from_data(grid, grid, false, Image.FORMAT_RF, heights.to_byte_array())
+	_height_tex = ImageTexture.create_from_image(_height_img)
+	map_mat.set_shader_parameter("height_tex", _height_tex)
 	var wimg := Image.create_from_data(grid, grid, false, Image.FORMAT_RF, water)
 	map_mat.set_shader_parameter("water_tex", ImageTexture.create_from_image(wimg))
 	var ss := int(meta.surface_size)
@@ -144,6 +152,8 @@ func reload_all() -> void:
 	map_rect.position = Vector2(-half, -half)
 	map_rect.size = Vector2(size, size)
 	load_edits()
+	baked_terrain = mini(baked_terrain, edits.terrain.size())
+	_rebuild_preview()
 	_compute_caches()
 	if cam.zoom.x < 0.05:
 		_fit_view()
@@ -226,7 +236,63 @@ func redo() -> void:
 func _after_edit() -> void:
 	if tool == "cache" or tool == "erase":
 		_compute_caches()
+	_rebuild_preview()
 	_redraw()
+
+
+# --- live preview of terrain edits that are not baked yet ----------------------------
+func _rebuild_preview() -> void:
+	if base_heights.is_empty():
+		return
+	heights = base_heights.duplicate()
+	for i in range(baked_terrain, edits.terrain.size()):
+		_apply_terrain_op(edits.terrain[i])
+	_preview_dirty = true
+
+
+func _apply_terrain_op(b: Dictionary) -> void:
+	var cx := (float(b.x) + half) / spacing
+	var cz := (float(b.z) + half) / spacing
+	var rc := float(b.r) / spacing
+	var x0 := maxi(0, int(cx - rc - 1))
+	var x1 := mini(grid - 1, int(cx + rc + 1))
+	var z0 := maxi(0, int(cz - rc - 1))
+	var z1 := mini(grid - 1, int(cz + rc + 1))
+	var s := float(b.get("s", 1.0))
+	var op: String = b.get("op", "raise")
+	var target := float(b.get("h", -1.0))
+	if op == "flatten" and target < 0.0:
+		target = height_at(float(b.x), float(b.z))
+	var src := heights.duplicate() if op == "smooth" else heights
+	for iz in range(z0, z1 + 1):
+		for ix in range(x0, x1 + 1):
+			var d := Vector2(ix - cx, iz - cz).length() / maxf(rc, 0.001)
+			if d >= 1.0:
+				continue
+			var w := 1.0 - d
+			w = w * w * (3.0 - 2.0 * w)
+			var k := iz * grid + ix
+			match op:
+				"raise":
+					heights[k] += w * s
+				"lower":
+					heights[k] -= w * s
+				"flatten":
+					heights[k] += (target - heights[k]) * clampf(w * s, 0.0, 1.0)
+				"smooth":
+					var acc := 0.0
+					for dz in [-2, -1, 0, 1, 2]:
+						for dx in [-2, -1, 0, 1, 2]:
+							acc += src[clampi(iz + dz, 0, grid - 1) * grid + clampi(ix + dx, 0, grid - 1)]
+					heights[k] += (acc / 25.0 - heights[k]) * clampf(w * s, 0.0, 1.0)
+
+
+func _flush_preview() -> void:
+	if not _preview_dirty or _height_img == null:
+		return
+	_preview_dirty = false
+	_height_img.set_data(grid, grid, false, Image.FORMAT_RF, heights.to_byte_array())
+	_height_tex.update(_height_img)
 
 
 # =============================================================================
@@ -322,11 +388,11 @@ void fragment() {
 		int id = int(texture(surface_tex, uv).r * 255.0 + 0.5);
 		c = PAL[clamp(id, 0, 9)];
 	} else {
-		float t = clamp((h - hmin) / max(hmax - hmin, 0.01), 0.0, 1.0);
+		float t = pow(clamp((h - hmin) / max(hmax - hmin, 0.01), 0.0, 1.0), 0.45);
 		c = mix(vec3(0.15, 0.35, 0.2), vec3(0.75, 0.65, 0.45), smoothstep(0.0, 0.6, t));
 		c = mix(c, vec3(0.95), smoothstep(0.6, 1.0, t));
-		// contour lines every 5 m of game height
-		float band = abs(fract(h / 5.0) - 0.5);
+		// contour lines every 2 m of game height
+		float band = abs(fract(h / 2.0) - 0.5);
 		c *= 0.82 + 0.18 * smoothstep(0.0, 0.06, band);
 	}
 	if (shade) { c *= lit; }
@@ -645,6 +711,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_dt: float) -> void:
+	_flush_preview()
 	# keyboard pan
 	var d := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
 	if d != Vector2.ZERO:
@@ -750,6 +817,8 @@ func _paint(first: bool) -> void:
 	match tool:
 		"raise", "lower", "smooth":
 			edits.terrain.append({"op": tool, "x": x, "z": z, "r": _r(radius), "s": snappedf(strength, 0.01)})
+			_apply_terrain_op(edits.terrain[-1])
+			_preview_dirty = true
 		"flatten":
 			var b := {"op": "flatten", "x": x, "z": z, "r": _r(radius), "s": snappedf(minf(strength, 1.0), 0.01)}
 			if flatten_h >= 0.0:
@@ -760,6 +829,8 @@ func _paint(first: bool) -> void:
 				b["h"] = snappedf(flatten_h, 0.01)
 				_reset_flatten_after_stroke.call_deferred()
 			edits.terrain.append(b)
+			_apply_terrain_op(b)
+			_preview_dirty = true
 		"surface":
 			edits.surface.append({"x": x, "z": z, "r": _r(radius), "c": surface_class})
 		"water_add", "water_remove":
@@ -841,7 +912,11 @@ func _erase_near(m: Vector2) -> void:
 		edits[best[0]].erase(best[1])
 		_compute_caches()
 	else:
+		if best[0] == "terrain" and best[1] < baked_terrain:
+			baked_terrain -= 1
+			_msg("That terrain edit is already baked: bake again to see it gone.")
 		(edits[best[0]] as Array).remove_at(best[1])
+		_rebuild_preview()
 
 
 func _r(v: float) -> float:

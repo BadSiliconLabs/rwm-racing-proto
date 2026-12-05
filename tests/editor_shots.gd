@@ -16,7 +16,8 @@ func _process(dt):
 		ed.cam.position = Vector2(h.x, h.z); ed.cam.zoom = Vector2(2.0, 2.0); ed._view_changed()
 		# a few edits of each kind around the hamlet
 		var c := Vector2(h.x, h.z)
-		ed.edits.terrain.append({"op": "raise", "x": c.x + 120, "z": c.y - 80, "r": 30, "s": 2})
+		ed.edits.terrain.append({"op": "raise", "x": c.x + 120, "z": c.y - 80, "r": 30, "s": 6})
+		ed.edits.terrain.append({"op": "lower", "x": c.x - 150, "z": c.y - 30, "r": 25, "s": 4})
 		ed.edits.terrain.append({"op": "flatten", "x": c.x + 60, "z": c.y - 120, "r": 20, "s": 1, "h": 18})
 		ed.edits.surface.append({"x": c.x - 120, "z": c.y + 90, "r": 35, "c": 7})
 		ed.edits.water.append({"x": c.x - 60, "z": c.y - 120, "r": 18, "on": true})
@@ -27,6 +28,7 @@ func _process(dt):
 		ed.edits.trees_add.append({"x": c.x - 20, "z": c.y - 60, "kind": 0})
 		ed.edits.caches["snorkel"] = {"x": c.x + 30, "z": c.y - 40}
 		ed._compute_caches()
+		ed._rebuild_preview()
 		ed.set_tool("raise")
 	elif step == 1 and t > 2.0:
 		_shot("e02_hamlet_edits"); step = 2
