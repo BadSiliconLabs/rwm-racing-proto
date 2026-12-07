@@ -110,7 +110,8 @@ What changed, release by release: [docs/WORKLOG.md](docs/WORKLOG.md).
   gearbox, air intake, lights, roof, front, underbody, boot), 16 parts: road, all-terrain and mud
   tyres; lift kit and long-travel suspension; 4×4 conversion; low-range and overdrive gearboxes;
   snorkel; light bar and fog lamps; roof rack and jerry cans; bull bar (pushes through crops); skid
-  plates; ballast (against the wind). Each part is data on top of the tuning, adds weight and
+  plates; ballast (against the wind); a forestry push bar (knocks trees down above ~30 km/h); and
+  the floating stone, a strange part that lets Orsetto fly. Each part is data on top of the tuning, adds weight and
   appears on the model. Parts lie in wrecked cars, sheds and under tarps at the ends of tracks,
   marked by a hurricane lamp; stop next to one to take it. Radio Tagliamento passes on listeners'
   messages about where things were left. The workshop panel shows the slots, the parts you own and
@@ -153,6 +154,7 @@ camera and a free camera that you rotate around the car and that stays where you
 | Headlights | L | D-pad up | LIGHTS |
 | Radio station | N | D-pad down | RADIO |
 | Timed-run flag | T | Y | FLAG |
+| Fly (with the floating stone) | F (hold) | R3 (hold) | FLY (hold) |
 | Close workshop | E | Start | Drive out |
 | Map (Z: zoom) | M | Guide | MAP (double-tap: zoom) |
 | Camera: chase ↔ free | V, then hold right mouse + drag | L3, then right stick | CAM, then drag on the right side |
@@ -203,6 +205,7 @@ godot --headless --path . -s res://tests/stream_test.gd   # chunk build times, f
 godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on the old racing test track
 godot --headless --path . -s res://tests/upgrades_test.gd # parts: placement, pickup, effects, save file
 godot --headless --path . -s res://tests/runs_test.gd     # timed runs: several routes, best times, ghosts
+godot --headless --path . -s res://tests/strange_parts_test.gd # tree felling, flight, unlock all
 xvfb-run godot --path . -s res://tests/editor_test.gd     # map editor: preview, move, erase, undo
 xvfb-run godot --path . -s res://tests/upgrade_shots.gd -- /tmp/shots   # car with parts, workshop, caches
 xvfb-run godot --path . -s res://tests/editor_shots.gd -- /tmp/shots    # map editor

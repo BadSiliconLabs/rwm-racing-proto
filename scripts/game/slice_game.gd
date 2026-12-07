@@ -241,6 +241,8 @@ func _physics_process(dt: float) -> void:
 				pts.append(p)
 				pts.append(p + ahead)
 		streamer.trample(pts)
+	_ram_trees()
+	touch.show_fly = car.tuning.flight_power > 0.0
 	var slow := car.linear_velocity.length() < 2.0
 	# petrol station: stop under the canopy to refuel
 	var at_pump := false
@@ -348,6 +350,11 @@ func _on_menu_action(what: String) -> void:
 		"quit":
 			save_game()
 			get_tree().quit()
+		"unlock_all":
+			for id in PartsCatalog.PARTS:
+				progress.add_part(id)
+			save_game()
+			dashboard.lcd_message("ALL PARTS UNLOCKED\nfit them at the officina", 4.0)
 
 
 func _teleport(xf: Transform3D) -> void:
@@ -358,3 +365,25 @@ func _teleport(xf: Transform3D) -> void:
 	st.angular_velocity = Vector3.ZERO
 	car.set_state(st)
 	streamer.prime(xf.origin)
+
+
+## With the forestry push bar, trees just ahead of the nose fall over when the
+## car is fast enough; each one takes a little speed off.
+func _ram_trees() -> void:
+	if car.tuning.tree_ram <= 0.0:
+		return
+	var v := car.linear_velocity
+	var flat := Vector3(v.x, 0, v.z)
+	if flat.length() < car.tuning.tree_ram_speed or car.forward_speed < car.tuning.tree_ram_speed:
+		return
+	var nose := car.global_transform * Vector3(0, 0, -2.1)
+	for k in 3:
+		var p := nose + flat * (0.03 * k)
+		for tree in streamer.trees_near(p, 1.7):
+			streamer.fell_tree(tree, flat)
+			car.apply_central_impulse(-flat.normalized() * car.mass * 1.2)
+			camera_shake(0.35)
+
+
+func camera_shake(amount: float) -> void:
+	camera.add_trauma(amount)

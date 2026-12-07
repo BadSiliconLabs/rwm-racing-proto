@@ -73,6 +73,7 @@ func _ready() -> void:
 	_slider("Engine", "engine")
 	_slider("Radio", "radio")
 	_button("Tow me back to Spilimbergo", func(): action.emit("home"); close())
+	_button("Unlock all parts", func(): action.emit("unlock_all"); close())
 	_reset_btn = _button("Start over (forget found parts)", _reset_pressed)
 	_reset_btn.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 	var credits := Label.new()

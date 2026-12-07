@@ -32,6 +32,9 @@ var _terrain_mat: ShaderMaterial
 var _water_mat: ShaderMaterial
 var _tree_meshes := {}   # kind -> Mesh
 var _trunk_shape: CylinderShape3D
+var _trunk_index := {}   # Vector2i chunk -> {tree key: shape index in that chunk's body}
+var _fallen_root: Node3D
+var _fallen: Array[Node3D] = []
 var _center := Vector2i(-999, -999)
 var _wanted := {}        # Vector2i -> ring
 var _queue: Array[Vector2i] = []
@@ -255,20 +258,26 @@ func _compute_chunk(cc: Vector2i, step: int, with_trees: bool, with_crops := fal
 			wcols.append_array([c0, c1, c2, c0, c2, c3])
 	# --- trees: instance transforms per kind ---
 	var tree_xf := {}
+	var tree_keys := {}
 	if with_trees and _tree_buckets.has(cc):
 		var t: PackedFloat32Array = _tree_buckets[cc]
 		for j in range(0, t.size(), 4):
 			var kind := int(t[j + 2])
-			if not tree_xf.has(kind):
-				tree_xf[kind] = []
 			var x := t[j]
 			var zz := t[j + 1]
+			var key := SliceWorld.tree_key(x, zz)
+			if world.felled.has(key):
+				continue
+			if not tree_xf.has(kind):
+				tree_xf[kind] = []
+				tree_keys[kind] = []
 			var s := t[j + 3]
 			var yaw := fmod(x * 12.9898 + zz * 78.233, TAU)
 			tree_xf[kind].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(x, world.height_at(x, zz) - 0.2, zz)))
+			tree_keys[kind].append(key)
 	var crop_mesh := _crop_arrays(cc) if with_crops else []
 	return {"cc": cc, "lod": step, "trees": with_trees, "crops": with_crops, "verts": verts, "normals": normals, "idx": idx,
-			"wverts": wverts, "wcols": wcols, "tree_xf": tree_xf, "crop": crop_mesh}
+			"wverts": wverts, "wcols": wcols, "tree_xf": tree_xf, "tree_keys": tree_keys, "crop": crop_mesh}
 
 
 # --- main thread: make meshes from finished data ---------------------------------------
@@ -300,9 +309,11 @@ func _add_chunk(d: Dictionary) -> void:
 		wmi.material_override = _water_mat
 		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(wmi)
+	var tree_mm := {}
 	for kind in d.tree_xf:
 		var list: Array = d.tree_xf[kind]
 		var mm := MultiMesh.new()
+		tree_mm[kind] = mm
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = _tree_meshes[kind]
 		mm.instance_count = list.size()
@@ -321,7 +332,8 @@ func _add_chunk(d: Dictionary) -> void:
 	add_child(node)
 	if _visual.has(cc):
 		(_visual[cc].node as Node).queue_free()
-	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false), "crop_nodes": crop_nodes}
+	_visual[cc] = {"node": node, "lod": d.lod, "trees": d.trees, "crops": d.get("crops", false), "crop_nodes": crop_nodes,
+		"tree_mm": tree_mm, "tree_keys": d.get("tree_keys", {})}
 
 
 func _crop_mesh(cm: Array) -> MeshInstance3D:
@@ -345,6 +357,75 @@ func _crop_mesh(cm: Array) -> MeshInstance3D:
 
 
 # --- trees ---------------------------------------------------------------------------------
+## Trees (not shrubs) whose trunk lies within `radius` of `p`: [{x, z, kind, scale, key}].
+func trees_near(p: Vector3, radius: float) -> Array:
+	var out := []
+	var c := _chunk_of(p)
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			var cc := c + Vector2i(dx, dz)
+			if not _tree_buckets.has(cc):
+				continue
+			var t: PackedFloat32Array = _tree_buckets[cc]
+			for i in range(0, t.size(), 4):
+				if int(t[i + 2]) == 2:
+					continue
+				var d := Vector2(t[i] - p.x, t[i + 1] - p.z).length()
+				if d > radius:
+					continue
+				var key := SliceWorld.tree_key(t[i], t[i + 1])
+				if world.felled.has(key):
+					continue
+				out.append({"x": t[i], "z": t[i + 1], "kind": int(t[i + 2]), "scale": t[i + 3], "key": key, "cc": cc})
+	return out
+
+
+## Knock a tree down: its trunk stops colliding at once, the standing tree
+## disappears and a copy falls over away from `push` and stays lying there.
+func fell_tree(tree: Dictionary, push: Vector3) -> void:
+	var key: Vector2i = tree.key
+	if world.felled.has(key):
+		return
+	world.felled[key] = true
+	var cc: Vector2i = tree.cc
+	if _collision.has(cc) and _trunk_index.has(cc) and _trunk_index[cc].has(key):
+		var body: StaticBody3D = _collision[cc]
+		PhysicsServer3D.body_set_shape_disabled(body.get_rid(), _trunk_index[cc][key], true)
+	if _visual.has(cc):
+		var v: Dictionary = _visual[cc]
+		var kind: int = tree.kind
+		if v.tree_keys.has(kind):
+			var k: int = (v.tree_keys[kind] as Array).find(key)
+			if k >= 0:
+				var mm: MultiMesh = v.tree_mm[kind]
+				mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(tree.x, -500, tree.z)))
+	# the falling copy
+	if _fallen_root == null:
+		_fallen_root = Node3D.new()
+		_fallen_root.name = "FallenTrees"
+		add_child(_fallen_root)
+	var s: float = tree.scale
+	var base := Vector3(tree.x, world.height_at(tree.x, tree.z) - 0.2, tree.z)
+	var pivot := Node3D.new()
+	pivot.position = base
+	var yaw := fmod(float(tree.x) * 12.9898 + float(tree.z) * 78.233, TAU)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _tree_meshes[tree.kind]
+	mi.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3.ZERO)
+	pivot.add_child(mi)
+	_fallen_root.add_child(pivot)
+	var dir := Vector3(push.x, 0, push.z)
+	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	var axis := Vector3.UP.cross(dir).normalized()
+	var tw := pivot.create_tween()
+	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), 0.0, deg_to_rad(86.0), 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), deg_to_rad(86.0), deg_to_rad(80.0), 0.15)
+	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), deg_to_rad(80.0), deg_to_rad(84.0), 0.2)
+	_fallen.append(pivot)
+	if _fallen.size() > 300:
+		(_fallen.pop_front() as Node).queue_free()
+
+
 func _bucket_trees() -> void:
 	var tmp := {}
 	var t := world.trees
@@ -869,11 +950,19 @@ func _build_collision(cc: Vector2i) -> StaticBody3D:
 		var t: PackedFloat32Array = _tree_buckets[cc]
 		var rid := body.get_rid()
 		var srid := _trunk_shape.get_rid()
+		var index := {}
+		var count := 0
 		for i in range(0, t.size(), 4):
 			if int(t[i + 2]) == 2:
 				continue
+			var key := SliceWorld.tree_key(t[i], t[i + 1])
+			if world.felled.has(key):
+				continue
 			var pos := Vector3(t[i], world.height_at(t[i], t[i + 1]) + 2.0, t[i + 1]) - center
 			PhysicsServer3D.body_add_shape(rid, srid, Transform3D(Basis(), pos))
+			index[key] = count + 1          # shape 0 is the heightmap
+			count += 1
+		_trunk_index[cc] = index
 	add_child(body)
 	return body
 

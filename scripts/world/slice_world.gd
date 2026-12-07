@@ -17,6 +17,12 @@ var surface: PackedByteArray
 var trees: PackedFloat32Array
 var crop_grid: PackedByteArray    ## per height cell: crop type (1 maize, 2 wheat, 3 soy), row angle, shade
 var trampled: PackedByteArray      ## per height cell: 1 once a car has driven through the crop (world state)
+var felled := {}                   ## tree key -> true: trees knocked down by a car (world state)
+
+
+## Stable id of the tree at (x, z) (trees.bin positions), for `felled`.
+static func tree_key(x: float, z: float) -> Vector2i:
+	return Vector2i(int(round(x * 10.0)), int(round(z * 10.0)))
 var half: float
 
 ## Set by TimeWeather; wind_at() reads these so the simulation stays a pure function of sim time.

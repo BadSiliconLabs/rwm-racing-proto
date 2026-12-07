@@ -79,6 +79,7 @@ var current_surface: int = Surfaces.ASPHALT
 var surface_rough: float = 0.0
 var water_depth: float = 0.0
 var limp := false
+var flying := false          ## the floating stone is lifting the car this tick
 
 
 func _ready() -> void:
@@ -448,6 +449,42 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var align_axis := up.cross(target_up)
 		av += align_axis * t.air_self_right * dt
 		av *= exp(-t.air_angular_damping * dt)
+
+	# --- flight (the floating stone) --------------------------------------------
+	flying = false
+	if t.flight_power > 0.0 and condition.fuel > 0.0:
+		var g_total := 9.8 + t.extra_gravity + (t.air_extra_gravity if grounded_count == 0 else 0.0)
+		if input.fly:
+			flying = true
+			var alt := INF
+			var aq := PhysicsRayQueryParameters3D.create(xf.origin, xf.origin + Vector3.DOWN * (t.flight_ceiling + 20.0), collision_mask, [get_rid()])
+			var ah := space.intersect_ray(aq)
+			if not ah.is_empty():
+				alt = xf.origin.y - (ah.position as Vector3).y
+			var target_vy := t.flight_climb if alt < t.flight_ceiling else 0.0
+			lv.y += g_total * dt                     # weightless...
+			lv.y = move_toward(lv.y, target_vy, 9.0 * dt)   # ...then rise to the climb rate
+			condition.fuel = maxf(0.0, condition.fuel - 0.02 * dt)
+		elif grounded_count == 0 and lv.y < 0.0:
+			# let go: the stone still holds most of the weight, a slow glide down
+			lv.y += g_total * 0.7 * dt
+			lv.y = maxf(lv.y, -5.0)
+		if grounded_count == 0 and (flying or lv.y > -5.5):
+			# in the air it handles like a slow, steady plane
+			var f2 := Vector3(fwd.x, 0.0, fwd.z).normalized()
+			var r2 := f2.cross(Vector3.UP)
+			var flat_v := Vector3(lv.x, 0.0, lv.z)
+			var throttle_air := clampf(input.throttle, 0.0, 1.0)
+			if throttle_air > 0.0 and flat_v.dot(f2) < t.max_speed * 0.75:
+				lv += f2 * t.acceleration * 0.55 * throttle_air * dt
+			if input.brake > 0.0:
+				lv -= flat_v * (1.0 - exp(-1.5 * input.brake * dt))
+			lv -= r2 * flat_v.dot(r2) * (1.0 - exp(-2.5 * dt))   # no sideways drifting
+			av.y = lerpf(av.y, -steer_smoothed * 1.4, 1.0 - exp(-4.0 * dt))
+			var tilt := up.cross(Vector3.UP)                      # keep level
+			av += tilt * 6.0 * dt
+			av.x *= exp(-4.0 * dt)
+			av.z *= exp(-4.0 * dt)
 
 	# --- impacts (camera shake / sfx hooks) ------------------------------------
 	var impulse_sum := 0.0

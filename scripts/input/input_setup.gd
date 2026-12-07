@@ -23,7 +23,8 @@ func _enter_tree() -> void:
 	_action("reset_car", [KEY_R], [], [], [JOY_BUTTON_BACK])
 	_action("toggle_touch", [KEY_F2], [], [], [])
 	_action("toggle_debug", [KEY_F1], [], [], [])
-	_action("camera_next", [KEY_C], [], [], [JOY_BUTTON_RIGHT_STICK])
+	_action("camera_next", [KEY_C], [], [], [])
+	_action("fly", [KEY_F], [], [], [JOY_BUTTON_RIGHT_STICK])
 
 
 func _action(action_name: String, keys: Array, _mouse: Array, axis: Array, buttons: Array) -> void:

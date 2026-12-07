@@ -31,6 +31,7 @@ func _physics_process(_dt: float) -> void:
 	i.boost = Input.is_action_pressed("boost")
 	i.reset = Input.is_action_just_pressed("reset_car")
 	i.lights = Input.is_action_just_pressed("lights")
+	i.fly = Input.is_action_pressed("fly")
 
 	if touch_controls != null and touch_controls.visible:
 		i.throttle = maxf(i.throttle, touch_controls.throttle)
@@ -41,6 +42,7 @@ func _physics_process(_dt: float) -> void:
 		i.boost = i.boost or touch_controls.boost
 		i.reset = i.reset or touch_controls.consume_reset()
 		i.lights = i.lights or touch_controls.consume("lights")
+		i.fly = i.fly or touch_controls.fly
 
 	# Gamepad sticks: apply a response curve for finer centre control.
 	i.steer = signf(i.steer) * pow(absf(i.steer), 1.35)

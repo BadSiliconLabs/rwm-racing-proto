@@ -81,6 +81,13 @@ extends Resource
 @export var flood_depth: float = 0.55            ## water deeper than this (m) makes the engine struggle
 @export var water_drag: float = 0.9              ## 1/s of speed-proportional drag per metre of water depth
 
+@export_group("Strange parts")
+@export var tree_ram: float = 0.0               ## 1 = trees fall over when hit fast enough
+@export var tree_ram_speed: float = 8.0         ## m/s (about 30 km/h) needed to knock a tree down
+@export var flight_power: float = 0.0           ## 1 = hold FLY to rise
+@export var flight_climb: float = 7.0           ## m/s climb rate
+@export var flight_ceiling: float = 90.0        ## m above the ground
+
 @export_group("Wind")
 @export var wind_exposure: float = 1.0           ## how much gusts push the car (tall boxy cars: more)
 

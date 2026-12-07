@@ -7,12 +7,12 @@
 class_name PartsCatalog
 extends RefCounted
 
-const SLOTS := ["tyres", "suspension", "drivetrain", "gearbox", "intake", "lights", "roof", "front", "under", "boot"]
+const SLOTS := ["tyres", "suspension", "drivetrain", "gearbox", "intake", "lights", "roof", "front", "under", "boot", "strange"]
 
 const SLOT_NAMES := {
 	"tyres": "Tyres", "suspension": "Suspension", "drivetrain": "Drivetrain", "gearbox": "Gearbox",
 	"intake": "Air intake", "lights": "Lights", "roof": "Roof", "front": "Front", "under": "Underbody",
-	"boot": "Boot",
+	"boot": "Boot", "strange": "Strange",
 }
 
 const PARTS := {
@@ -60,6 +60,8 @@ const PARTS := {
 	"no_front": {"slot": "front", "name": "Bare bumper", "desc": "Plastic.", "kg": 0, "mods": []},
 	"bull_bar": {"slot": "front", "name": "Bull bar", "desc": "A steel frame on the nose. Shoves maize and wheat aside instead of wading through it.",
 		"kg": 25, "mods": [["crop_drag_mult", "set", 0.35], ["impact_damage_mult", "mul", 0.5]]},
+	"forestry_bar": {"slot": "front", "name": "Forestry push bar", "desc": "A heavy frame off a logging tractor. Above about 30 km/h it knocks trees flat instead of stopping dead.",
+		"kg": 45, "mods": [["tree_ram", "set", 1.0], ["crop_drag_mult", "set", 0.5], ["impact_damage_mult", "mul", 0.4]]},
 	# --- underbody ---
 	"no_under": {"slot": "under", "name": "Bare underbody", "desc": "Exhaust, sump and fuel tank, all within reach of the rocks.", "kg": 0, "mods": []},
 	"skid_plates": {"slot": "under", "name": "Skid plates", "desc": "Steel sheets under the sump and tank. Slides over rocky ground instead of catching on it.",
@@ -68,6 +70,10 @@ const PARTS := {
 	"empty_boot": {"slot": "boot", "name": "Empty boot", "desc": "Some old maps and a blanket.", "kg": 0, "mods": []},
 	"ballast": {"slot": "boot", "name": "Ballast", "desc": "Sandbags in the boot. Heavier and slower, but the Bora can't push you around.",
 		"kg": 90, "mods": [["wind_exposure", "mul", 0.45], ["center_of_mass_offset:y", "add", -0.06], ["air_self_right", "add", 1.0]]},
+	# --- strange ---
+	"no_strange": {"slot": "strange", "name": "Nothing strange", "desc": "Just a car.", "kg": 0, "mods": []},
+	"floating_stone": {"slot": "strange", "name": "Floating stone", "desc": "A pale stone from under the floating rock, bolted to the floor. Hold FLY and the car rises; let go and it settles slowly.",
+		"kg": 20, "mods": [["flight_power", "set", 1.0], ["air_self_right", "add", 3.0]]},
 }
 
 ## Stats shown in the workshop, each 0..1 for a bar. Computed from a tuning,

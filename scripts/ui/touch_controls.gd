@@ -12,10 +12,16 @@ var steer: float = 0.0
 var drift: bool = false
 var boost: bool = false
 var tilt_steering: bool = false
+var fly: bool = false
+## The FLY button only shows with the floating stone fitted.
+var show_fly := false:
+	set(v):
+		show_fly = v
+		queue_redraw()
 
 const STICK_RANGE := 110.0
 const TILT_FULL_LOCK := 0.45   # fraction of g for full steering lock
-const HOLD_ROLES := ["gas", "brake", "drift"]
+const HOLD_ROLES := ["gas", "brake", "drift", "fly"]
 const TAP_ROLES := ["flag", "radio", "lights", "tilt", "reset", "map", "cam", "menu"]
 ## While the free camera flies, only the top buttons react (drags go to the camera).
 var buttons_only := false
@@ -73,6 +79,7 @@ func _layout() -> void:
 		"gas": {"c": gas, "r": r_big, "label": "GAS", "col": Color(0.2, 0.85, 0.35)},
 		"brake": {"c": gas + Vector2(-r_big - r_mid - 30.0 * u, 25.0 * u), "r": r_mid, "label": "BRAKE", "col": Color(0.9, 0.3, 0.25)},
 		"drift": {"c": gas + Vector2(-r_big * 0.4, -r_big - r_mid - 20.0 * u), "r": r_mid * 0.85, "label": "H-BRAKE", "col": Color(0.95, 0.75, 0.2)},
+		"fly": {"c": gas + Vector2(-r_big * 0.4, -r_big - r_mid * 2.75 - 40.0 * u), "r": r_mid * 0.85, "label": "FLY", "col": Color(0.6, 0.85, 1.0)},
 	}
 	var labels := {"flag": "FLAG", "radio": "RADIO", "lights": "LIGHTS", "tilt": "TILT", "reset": "RESET", "map": "MAP", "cam": "CAM", "menu": "MENU"}
 	var x := s.x - m - r_small
@@ -136,6 +143,8 @@ func _process(_dt: float) -> void:
 
 func _role_at(p: Vector2) -> String:
 	for role in _buttons:
+		if role == "fly" and not show_fly:
+			continue
 		var b: Dictionary = _buttons[role]
 		if p.distance_to(b.c) <= b.r * 1.15:
 			return role
@@ -146,6 +155,7 @@ func _recompute() -> void:
 	throttle = 0.0
 	brake = 0.0
 	drift = false
+	fly = false
 	if not tilt_steering:
 		steer = 0.0
 	for idx in _touches:
@@ -154,6 +164,7 @@ func _recompute() -> void:
 			"gas": throttle = 1.0
 			"brake": brake = 1.0
 			"drift": drift = true
+			"fly": fly = true
 			"steer":
 				if not tilt_steering:
 					var dx: float = t.pos.x - t.origin.x
@@ -170,6 +181,8 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	for role in _buttons:
 		if buttons_only and not role in TAP_ROLES:
+			continue
+		if role == "fly" and not show_fly:
 			continue
 		var b: Dictionary = _buttons[role]
 		var pressed := false

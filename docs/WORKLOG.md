@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.10.3**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.11.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,19 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.11.0: knock trees down, fly, unlock all
+- **Forestry push bar** (front slot, found far to the west): above about 30 km/h, trees just ahead
+  of the nose fall over away from the car instead of stopping it; each one costs a little speed and
+  shakes the camera. The trunk stops colliding at once, and the tree stays down (world state,
+  `SliceWorld.felled`), even when its chunk is rebuilt.
+- **Floating stone** (new "Strange" slot, lying at the edge of the floating rock's pit): hold FLY
+  (F key, right-stick click, or the FLY touch button that appears when it is fitted) and the car
+  rises at 7 m/s up to 90 m above the ground. In the air the throttle pushes forward, steering turns
+  it like a slow plane, and it stays level; let go and it glides down at about 5 m/s. The stone
+  glows while lifting. Uses a little fuel.
+- **Unlock all parts** in the pause menu.
+- `VehicleInput` has a `fly` bit (still 4 bytes). Test: `tests/strange_parts_test.gd`.
 
 ### v0.10.3: better fields, cleaner flattening
 - Fields are broad patches instead of ribbons: strips 30–62 m wide and 1.3–3 times as long, and

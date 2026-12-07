@@ -16,6 +16,9 @@ var _headlights: Array[SpotLight3D] = []
 var _bar_light: SpotLight3D
 var _fog_mat: StandardMaterial3D
 var _fog_lights: Array[SpotLight3D] = []
+var _stone_mat: StandardMaterial3D
+var _stone_light: OmniLight3D
+var _stone_glow := 0.0
 var _parts := {}            # upgrade id -> Node3D
 var _splash: CPUParticles3D
 var _flicker_t := 0.0
@@ -195,6 +198,34 @@ func _build_placeholder_body() -> void:
 	_box(awd, "Axle", Vector3(1.1, 0.07, 0.07), Vector3(0, -0.24, 1.1), dark_steel)
 	_box(awd, "Badge", Vector3(0.26, 0.07, 0.02), Vector3(0.4, 0.44, 1.74), _mat(Color(0.85, 0.85, 0.82), 0.6, 0.3))
 	_parts["four_by_four"] = awd
+	# forestry push bar: a heavy black frame with vertical bars, wider than the car
+	var fb := Node3D.new()
+	fb.name = "ForestryBar"
+	b.add_child(fb)
+	var black := _mat(Color(0.08, 0.08, 0.08), 0.4, 0.6)
+	_box(fb, "Top", Vector3(1.75, 0.12, 0.12), Vector3(0, 0.62, -1.95), black)
+	_box(fb, "Low", Vector3(1.75, 0.14, 0.14), Vector3(0, -0.16, -1.92), black)
+	for i in 6:
+		_box(fb, "Bar", Vector3(0.07, 0.82, 0.07), Vector3(-0.8 + i * 0.32, 0.23, -1.96), black)
+	for x: float in [-0.88, 0.88]:
+		var arm := _box(fb, "Arm", Vector3(0.1, 0.1, 0.9), Vector3(x, 0.62, -1.55), black)
+		arm.rotation.x = deg_to_rad(18.0)
+	_parts["forestry_bar"] = fb
+	# floating stone: a pale stone bolted under the floor, it glows while lifting
+	var fs := Node3D.new()
+	fs.name = "FloatingStone"
+	b.add_child(fs)
+	_stone_mat = _mat(Color(0.82, 0.86, 0.85), 0.0, 0.5, true)
+	_stone_mat.emission = Color(0.6, 0.9, 1.0)
+	var stone := _box(fs, "Stone", Vector3(0.7, 0.2, 0.9), Vector3(0, -0.26, 0.1), _stone_mat)
+	stone.rotation = Vector3(0.05, 0.4, -0.04)
+	_stone_light = OmniLight3D.new()
+	_stone_light.position = Vector3(0, -0.5, 0.1)
+	_stone_light.omni_range = 6.0
+	_stone_light.light_color = Color(0.6, 0.9, 1.0)
+	_stone_light.light_energy = 0.0
+	fs.add_child(_stone_light)
+	_parts["floating_stone"] = fs
 
 
 func _make_tyre(spin: Node3D, radius: float, tire_mat: Material, rim_mat: Material) -> void:
@@ -334,6 +365,12 @@ func _process(dt: float) -> void:
 	for f in _fog_lights:
 		f.visible = fog_on
 	_fog_mat.emission_energy_multiplier = 2.5 if fog_on else 0.1
+	# the floating stone glows while it lifts
+	_stone_glow = move_toward(_stone_glow, 1.0 if vehicle.flying else 0.0, dt * 3.0)
+	if _stone_mat:
+		_stone_mat.emission_energy_multiplier = 0.2 + 3.0 * _stone_glow
+		_stone_light.light_energy = 2.0 * _stone_glow
+		_stone_light.visible = _stone_glow > 0.01
 	# water splash
 	_splash.emitting = vehicle.water_depth > 0.08 and absf(vehicle.forward_speed) > 2.0
 	_splash.speed_scale = clampf(absf(vehicle.forward_speed) / 10.0, 0.6, 1.6)

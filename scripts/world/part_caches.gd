@@ -17,7 +17,7 @@ const PICKUP_SPEED := 4.0       ## m/s: you have to stop (or nearly)
 const MIN_SPACING := 140.0
 ## Parts placed in the world, roughly from easy (close) to far.
 const ORDER := ["fog_lamps", "road_tyres", "bull_bar", "lift_kit", "jerry_cans", "skid_plates",
-		"low_range", "overdrive", "mud_tyres", "four_by_four", "long_travel"]
+		"ballast", "low_range", "overdrive", "mud_tyres", "four_by_four", "forestry_bar", "long_travel"]
 
 var world: SliceWorld
 var landmarks: Landmarks
@@ -59,7 +59,8 @@ func place_spots() -> Dictionary:
 	if not pit.is_empty():
 		var rp := Vector3(pit.x, 0, pit.z)
 		var r := sqrt(float(pit.get("pit_area_m2", 2000.0)) / PI) + 14.0
-		out["ballast"] = _dry_near(rp + (hamlet - rp).normalized() * r, 6.0)
+		# the floating stone lies at the edge of the pit the rock came out of
+		out["floating_stone"] = _dry_near(rp + (hamlet - rp).normalized() * r, 6.0)
 	# the snorkel: the dead end closest to deep water, not too far from home
 	var best := -1
 	var best_score := INF
