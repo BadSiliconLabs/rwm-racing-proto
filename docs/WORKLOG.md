@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.11.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.11.1**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,14 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.11.1: the push bar hits harder
+- Works from about 16 km/h (was 30), across the whole bar and ~0.15 s ahead, so the car never
+  stops dead on a trunk; each tree takes less speed off and dips the nose.
+- Trees fall faster the harder they are hit and are shoved forward 1.5–9 m; at speed they are
+  launched, spinning, and skid to a stop. A burst of leaves and wood chips, a crunch, and a camera
+  kick that grows with speed. Driving into a poplar plantation at ~65 km/h: 6 trees down in 41 m,
+  still at 68 km/h.
 
 ### v0.11.0: knock trees down, fly, unlock all
 - **Forestry push bar** (front slot, found far to the west): above about 30 km/h, trees just ahead

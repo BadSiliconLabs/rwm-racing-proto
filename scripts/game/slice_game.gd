@@ -367,8 +367,9 @@ func _teleport(xf: Transform3D) -> void:
 	streamer.prime(xf.origin)
 
 
-## With the forestry push bar, trees just ahead of the nose fall over when the
-## car is fast enough; each one takes a little speed off.
+## With the forestry push bar, trees ahead of the nose go down when the car is
+## fast enough. The bar is wide and reaches a little ahead, so the car never
+## stops dead on a trunk; each tree takes only a little speed off.
 func _ram_trees() -> void:
 	if car.tuning.tree_ram <= 0.0:
 		return
@@ -376,13 +377,18 @@ func _ram_trees() -> void:
 	var flat := Vector3(v.x, 0, v.z)
 	if flat.length() < car.tuning.tree_ram_speed or car.forward_speed < car.tuning.tree_ram_speed:
 		return
-	var nose := car.global_transform * Vector3(0, 0, -2.1)
-	for k in 3:
-		var p := nose + flat * (0.03 * k)
-		for tree in streamer.trees_near(p, 1.7):
+	var xf := car.global_transform
+	var hit := 0
+	for k in 4:
+		# sweep ~0.15 s ahead, across the width of the bar
+		var p := xf * Vector3(0, 0, -2.2) + flat * (0.05 * k)
+		for tree in streamer.trees_near(p, 2.0):
 			streamer.fell_tree(tree, flat)
-			car.apply_central_impulse(-flat.normalized() * car.mass * 1.2)
-			camera_shake(0.35)
+			hit += 1
+	if hit > 0:
+		car.apply_central_impulse(-flat.normalized() * car.mass * 0.45 * hit)
+		car.apply_torque_impulse(-xf.basis.x * car.mass * 0.35)      # the nose dips into it
+		camera_shake(clampf(0.35 + flat.length() * 0.02 * hit, 0.35, 0.8))
 
 
 func camera_shake(amount: float) -> void:

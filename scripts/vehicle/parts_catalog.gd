@@ -60,7 +60,7 @@ const PARTS := {
 	"no_front": {"slot": "front", "name": "Bare bumper", "desc": "Plastic.", "kg": 0, "mods": []},
 	"bull_bar": {"slot": "front", "name": "Bull bar", "desc": "A steel frame on the nose. Shoves maize and wheat aside instead of wading through it.",
 		"kg": 25, "mods": [["crop_drag_mult", "set", 0.35], ["impact_damage_mult", "mul", 0.5]]},
-	"forestry_bar": {"slot": "front", "name": "Forestry push bar", "desc": "A heavy frame off a logging tractor. Above about 30 km/h it knocks trees flat instead of stopping dead.",
+	"forestry_bar": {"slot": "front", "name": "Forestry push bar", "desc": "A heavy frame off a logging tractor. Above about 15 km/h it throws trees down instead of stopping dead.",
 		"kg": 45, "mods": [["tree_ram", "set", 1.0], ["crop_drag_mult", "set", 0.5], ["impact_damage_mult", "mul", 0.4]]},
 	# --- underbody ---
 	"no_under": {"slot": "under", "name": "Bare underbody", "desc": "Exhaust, sump and fuel tank, all within reach of the rocks.", "kg": 0, "mods": []},

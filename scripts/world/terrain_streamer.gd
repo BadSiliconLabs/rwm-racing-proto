@@ -399,7 +399,8 @@ func fell_tree(tree: Dictionary, push: Vector3) -> void:
 			if k >= 0:
 				var mm: MultiMesh = v.tree_mm[kind]
 				mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3(0.001, 0.001, 0.001)), Vector3(tree.x, -500, tree.z)))
-	# the falling copy
+	# the falling copy: the harder the hit, the faster it goes and the further
+	# it is thrown; at speed it is launched, spinning, and skids to a stop
 	if _fallen_root == null:
 		_fallen_root = Node3D.new()
 		_fallen_root.name = "FallenTrees"
@@ -414,16 +415,103 @@ func fell_tree(tree: Dictionary, push: Vector3) -> void:
 	mi.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3.ZERO)
 	pivot.add_child(mi)
 	_fallen_root.add_child(pivot)
-	var dir := Vector3(push.x, 0, push.z)
-	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	var flat := Vector3(push.x, 0, push.z)
+	var spd := flat.length()
+	var dir := flat / spd if spd > 0.01 else Vector3.FORWARD
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	# a little to one side, never straight: it reads as being knocked, not tipped
+	dir = dir.rotated(Vector3.UP, rng.randf_range(-0.35, 0.35))
 	var axis := Vector3.UP.cross(dir).normalized()
+	var hard := clampf((spd - 4.0) / 18.0, 0.0, 1.0)          # 0 at ~15 km/h, 1 at ~80 km/h
+	var fall_t := lerpf(0.75, 0.32, hard)
+	var throw := lerpf(1.5, 9.0, hard) * s                       # metres it is shoved along
+	var lift := lerpf(0.0, 2.2, hard * hard)                      # launched at speed
+	var spin := rng.randf_range(-0.6, 0.6) * hard                 # turns as it goes
+	var end_pos := base + dir * throw
+	end_pos.y = world.height_at(end_pos.x, end_pos.z) - 0.1
 	var tw := pivot.create_tween()
-	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), 0.0, deg_to_rad(86.0), 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), deg_to_rad(86.0), deg_to_rad(80.0), 0.15)
-	tw.tween_method(func(a: float): pivot.basis = Basis(axis, a), deg_to_rad(80.0), deg_to_rad(84.0), 0.2)
+	tw.set_parallel(true)
+	tw.tween_method(func(a: float): pivot.basis = Basis(Vector3.UP, spin * a / 1.5) * Basis(axis, a), 0.0, deg_to_rad(88.0), fall_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(u: float):
+		var p := base.lerp(end_pos, 1.0 - (1.0 - u) * (1.0 - u))      # fast, then slows on the ground
+		p.y = lerpf(base.y, end_pos.y, u) + lift * 4.0 * u * (1.0 - u)
+		pivot.position = p, 0.0, 1.0, fall_t + 0.45 * hard + 0.15)
+	tw.set_parallel(false)
+	tw.tween_method(func(a: float): pivot.basis = Basis(Vector3.UP, spin / 1.5 * deg_to_rad(88.0)) * Basis(axis, a), deg_to_rad(88.0), deg_to_rad(82.0), 0.12)
+	tw.tween_method(func(a: float): pivot.basis = Basis(Vector3.UP, spin / 1.5 * deg_to_rad(88.0)) * Basis(axis, a), deg_to_rad(82.0), deg_to_rad(87.0), 0.18)
 	_fallen.append(pivot)
 	if _fallen.size() > 300:
 		(_fallen.pop_front() as Node).queue_free()
+	_burst(base + Vector3.UP * 1.2, flat, hard)
+
+
+var _burst_mat: StandardMaterial3D
+var _crunch: AudioStreamWAV
+
+
+## Leaves, twigs and wood chips flying off a hit tree, and a crunch.
+func _burst(at: Vector3, push: Vector3, hard: float) -> void:
+	if _burst_mat == null:
+		_burst_mat = StandardMaterial3D.new()
+		_burst_mat.vertex_color_use_as_albedo = true
+		_burst_mat.roughness = 1.0
+	var p := CPUParticles3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.18, 0.06, 0.12)
+	bm.material = _burst_mat
+	p.mesh = bm
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = int(lerpf(24, 70, hard))
+	p.lifetime = 1.6
+	p.direction = (push.normalized() * 0.6 + Vector3.UP).normalized()
+	p.spread = 55.0
+	p.initial_velocity_min = 3.0 + 4.0 * hard
+	p.initial_velocity_max = 7.0 + 9.0 * hard
+	p.angular_velocity_min = -400.0
+	p.angular_velocity_max = 400.0
+	p.gravity = Vector3(0, -9.0, 0)
+	p.damping_min = 1.0
+	p.damping_max = 3.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 1.2
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.3, 0.45, 0.18))
+	grad.set_color(1, Color(0.5, 0.38, 0.22))
+	p.color_initial_ramp = grad
+	p.position = at
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+	# crunch: a short burst of noise over a low thud, made once
+	if _crunch == null:
+		_crunch = AudioStreamWAV.new()
+		_crunch.format = AudioStreamWAV.FORMAT_16_BITS
+		_crunch.mix_rate = 22050
+		var n := 22050 * 6 / 10
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		var r := RandomNumberGenerator.new()
+		r.seed = 5
+		var lp := 0.0
+		for i in n:
+			var tt := float(i) / 22050.0
+			var crack := r.randf_range(-1.0, 1.0) * exp(-tt * 9.0) * (0.6 + 0.4 * float(r.randf() < 0.3))
+			lp = lerpf(lp, crack, 0.35)
+			var thud := sin(TAU * (70.0 - 30.0 * tt) * tt) * exp(-tt * 7.0)
+			var v := clampf(lp * 0.8 + thud * 0.7, -1.0, 1.0)
+			data.encode_s16(i * 2, int(v * 30000.0))
+		_crunch.data = data
+	var sp := AudioStreamPlayer3D.new()
+	sp.stream = _crunch
+	sp.position = at
+	sp.volume_db = lerpf(-4.0, 4.0, hard)
+	sp.pitch_scale = randf_range(0.85, 1.1)
+	sp.unit_size = 12.0
+	add_child(sp)
+	sp.play()
+	sp.finished.connect(sp.queue_free)
 
 
 func _bucket_trees() -> void:

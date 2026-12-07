@@ -83,7 +83,7 @@ extends Resource
 
 @export_group("Strange parts")
 @export var tree_ram: float = 0.0               ## 1 = trees fall over when hit fast enough
-@export var tree_ram_speed: float = 8.0         ## m/s (about 30 km/h) needed to knock a tree down
+@export var tree_ram_speed: float = 4.5         ## m/s (about 16 km/h) needed to knock a tree down
 @export var flight_power: float = 0.0           ## 1 = hold FLY to rise
 @export var flight_climb: float = 7.0           ## m/s climb rate
 @export var flight_ceiling: float = 90.0        ## m above the ground
