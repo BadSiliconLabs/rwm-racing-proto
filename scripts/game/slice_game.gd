@@ -52,6 +52,9 @@ func _ready() -> void:
 				dev_spawn = Vector2(float(xz[0]), float(xz[1]))
 				persist = false
 	var resumed := persist and progress.load_save()
+	if resumed:
+		for k in progress.felled:
+			world.felled[Vector2i(int(k[0]), int(k[1]))] = true
 	time_weather = TimeWeather.new()
 	time_weather.name = "TimeWeather"
 	time_weather.world = world
@@ -295,6 +298,9 @@ func save_game() -> void:
 	progress.fuel = car.condition.fuel
 	progress.time_of_day = time_weather.hours
 	progress.distance_km = car.condition.odometer
+	progress.felled = []
+	for k in world.felled:
+		progress.felled.append([k.x, k.y])
 	progress.save()
 
 
@@ -341,6 +347,7 @@ func _on_menu_action(what: String) -> void:
 			PlayerProgress.delete_save()
 			progress.reset()
 			map_view._discovered = progress.discovered
+			# (trees already down stay down until the next start)
 			car.set_loadout_dict({})
 			car.condition.fuel = car.tuning.fuel_capacity
 			caches.refresh()

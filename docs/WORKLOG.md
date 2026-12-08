@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.11.1**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.12.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,18 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.12.0: sky islands
+- Three sky islands hang 68–80 m up, far from the other strange places (POIs `sky_island_1..3`,
+  movable in the map editor): a broad slab of earth with grass, a few trees and a pale humming
+  shard on top, dust falling from underneath so you can find them from the ground. You can land on
+  them (floating stone), and each counts as a strange place once you are up there (map mark,
+  numbers station, night glow).
+- The floating rock can be landed on too (its top moves with it).
+- Hovering holds its place: with no throttle, the air slows the car, so the wind can't carry it off.
+- Trees knocked down stay down across restarts (kept in the save).
+- Numbers station tiers follow the share of strange places found (now 8).
+- Test: `tests/sky_test.gd` (land on an island and on the rock, fly up to an island and set down).
 
 ### v0.11.1: the push bar hits harder
 - Works from about 16 km/h (was 30), across the whole bar and ~0.15 s ahead, so the car never

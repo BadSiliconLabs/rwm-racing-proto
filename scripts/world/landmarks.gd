@@ -35,6 +35,9 @@ func build(w: SliceWorld) -> void:
 			_build_monolith(key)
 	_build_floating_rock()
 	strange_places["floating_rock"] = floating_rock_pos
+	for key in world.meta.get("pois", {}):
+		if key.begins_with("sky_island_"):
+			_build_sky_island(key)
 	var n0 := get_child_count()
 	_build_town_signs()
 	_build_direction_signs()
@@ -364,6 +367,112 @@ func _sign_white() -> StandardMaterial3D:
 	return _sign_mats[1]
 
 
+## A sky island: a broad slab of land hanging ~75 m up, grass and a few trees
+## on top, a pale shard humming in the middle. Only reachable by flying.
+func _build_sky_island(key: String) -> void:
+	var p := world.poi(key)
+	if p.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var g := _ground(p.x, p.z)
+	var r := rng.randf_range(16.0, 22.0)
+	var pos := Vector3(p.x, g + rng.randf_range(68.0, 80.0), p.z)
+	strange_places[key] = pos
+	var root := Node3D.new()
+	root.name = key.capitalize().replace(" ", "")
+	root.position = pos
+	root.rotation.y = rng.randf_range(0, TAU)
+	add_child(root)
+	var earth := _mat(Color(0.52, 0.47, 0.4))
+	var grass_m := _mat(Color(0.44, 0.52, 0.32))
+	var body := MeshInstance3D.new()
+	body.mesh = _rock_mesh(r, rng.randi_range(20, 90))
+	body.material_override = earth
+	root.add_child(body)
+	var top := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r * 0.8
+	cm.bottom_radius = r * 0.85
+	cm.height = 0.6
+	cm.radial_segments = 12
+	top.mesh = cm
+	top.material_override = grass_m
+	top.position = Vector3(0, r * 0.47, 0)       # just above the rock's flattened top
+	root.add_child(top)
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = r * 0.8
+	cy.height = 1.0
+	cs.shape = cy
+	cs.position = Vector3(0, r * 0.47 - 0.2, 0)
+	sb.add_child(cs)
+	var cs2 := CollisionShape3D.new()
+	var sp := SphereShape3D.new()
+	sp.radius = r * 0.75
+	cs2.shape = sp
+	cs2.position = Vector3(0, -r * 0.35, 0)
+	sb.add_child(cs2)
+	root.add_child(sb)
+	var surface_y := r * 0.47 + 0.3
+	# a few trees, bent the same way, and stones
+	for i in rng.randi_range(3, 6):
+		var a := rng.randf_range(0, TAU)
+		var d := rng.randf_range(r * 0.3, r * 0.7)
+		var tr := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.2
+		cone.bottom_radius = 1.1
+		cone.height = rng.randf_range(4.0, 8.0)
+		cone.radial_segments = 6
+		tr.mesh = cone
+		tr.material_override = _mat(Color(0.27, 0.4, 0.22))
+		tr.position = Vector3(cos(a) * d, surface_y + cone.height * 0.5, sin(a) * d)
+		tr.rotation.z = 0.12
+		root.add_child(tr)
+	# the shard: pale, faintly glowing, humming
+	var shard_m := StandardMaterial3D.new()
+	shard_m.albedo_color = Color(0.85, 0.9, 0.92)
+	shard_m.emission_enabled = true
+	shard_m.emission = Color(0.6, 0.9, 1.0)
+	shard_m.emission_energy_multiplier = 1.6
+	_seams.append(shard_m)
+	var shard := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.9, 6.0, 0.5)
+	shard.mesh = bm
+	shard.material_override = shard_m
+	shard.position = Vector3(0, surface_y + 3.0, 0)
+	shard.rotation = Vector3(0.1, 0.5, -0.08)
+	root.add_child(shard)
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0, surface_y + 4.0, 0)
+	glow.omni_range = 18.0
+	glow.light_color = Color(0.6, 0.9, 1.0)
+	glow.light_energy = 0.0
+	glow.visible = false
+	root.add_child(glow)
+	_mono_lights.append(glow)
+	# dust falling from the underside, so you can find it from below
+	var dust := CPUParticles3D.new()
+	dust.amount = 24
+	dust.lifetime = 6.0
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	dust.emission_sphere_radius = r * 0.4
+	dust.position = Vector3(0, -r * 0.6, 0)
+	dust.gravity = Vector3(0, -2.5, 0)
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.25, 0.25)
+	var dmat := StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	dmat.albedo_color = Color(0.6, 0.55, 0.48)
+	dq.material = dmat
+	dust.mesh = dq
+	root.add_child(dust)
+
+
 ## Small white direction signs on the roads leaving each junction: the
 ## village that way and its distance (real km), readable from the junction.
 func _build_direction_signs() -> void:
@@ -566,6 +675,23 @@ func _build_floating_rock() -> void:
 	big.material_override = earth
 	_rock.add_child(big)
 	# a patch of grass and a couple of trees on top: it used to be ground
+	# you can land on it now (the floating stone): the top moves with the rock
+	var land := AnimatableBody3D.new()
+	land.sync_to_physics = true
+	var lcs := CollisionShape3D.new()
+	var lcy := CylinderShape3D.new()
+	lcy.radius = 7.6
+	lcy.height = 1.2
+	lcs.shape = lcy
+	lcs.position = Vector3(0, 4.5, 0)
+	land.add_child(lcs)
+	var under := CollisionShape3D.new()
+	var usp := SphereShape3D.new()
+	usp.radius = 8.0
+	under.shape = usp
+	under.position = Vector3(0, -3.0, 0)
+	land.add_child(under)
+	_rock.add_child(land)
 	var grass := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 7.5
@@ -574,7 +700,7 @@ func _build_floating_rock() -> void:
 	cyl.radial_segments = 9
 	grass.mesh = cyl
 	grass.material_override = top
-	grass.position = Vector3(0, 2.6, 0)
+	grass.position = Vector3(0, 4.7, 0)
 	_rock.add_child(grass)
 	for i in 3:
 		var tr := MeshInstance3D.new()
@@ -585,7 +711,7 @@ func _build_floating_rock() -> void:
 		cone.radial_segments = 6
 		tr.mesh = cone
 		tr.material_override = _mat(Color(0.3, 0.42, 0.22))
-		tr.position = Vector3(-3.0 + i * 2.8, 6.2, -1.5 + (i % 2) * 2.5)
+		tr.position = Vector3(-3.0 + i * 2.8, 8.3, -1.5 + (i % 2) * 2.5)
 		_rock.add_child(tr)
 	for i in 5:
 		var small := MeshInstance3D.new()

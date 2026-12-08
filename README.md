@@ -206,6 +206,7 @@ godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on 
 godot --headless --path . -s res://tests/upgrades_test.gd # parts: placement, pickup, effects, save file
 godot --headless --path . -s res://tests/runs_test.gd     # timed runs: several routes, best times, ghosts
 godot --headless --path . -s res://tests/strange_parts_test.gd # tree felling, flight, unlock all
+xvfb-run godot --path . -s res://tests/sky_test.gd -- /tmp/shots  # land on sky islands, fly to one
 xvfb-run godot --path . -s res://tests/editor_test.gd     # map editor: preview, move, erase, undo
 xvfb-run godot --path . -s res://tests/upgrade_shots.gd -- /tmp/shots   # car with parts, workshop, caches
 xvfb-run godot --path . -s res://tests/editor_shots.gd -- /tmp/shots    # map editor

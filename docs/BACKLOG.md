@@ -40,7 +40,7 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 - [x] More monoliths across the map: four now (v0.9.4)
 - [ ] Floating rocks above the Carso doline, with the link to the missing earth shown, never stated
-- [ ] Sky islands (late-game places)
+- [x] Sky islands (v0.12): three, reachable with the floating stone
 - [ ] Small wrongnesses: radio static near monoliths, roads ending in mid-air, a ghost car on empty straights
 - [ ] "Strange" parts found near monoliths that let Orsetto reach floating rocks and sky islands
 

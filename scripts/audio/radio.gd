@@ -23,11 +23,11 @@ const MUSIC_LINES := [
 ## What the numbers station says shifts as you find the strange places
 ## (one more set of fragments per place found). Never explained.
 const NUMBERS_BY_FOUND := [
-	["... one of five is awake ...", "two. zero. four. eight.", "... it was lifted, not thrown ..."],
-	["... two of five. the stones count too ...", "four. zero. nine. six.", "... the river knows the old level ..."],
-	["... three. the hill one is the oldest ...", "one. zero. two. five.", "... what came up must sit somewhere ..."],
-	["... four. listen at night ...", "seven. seven. zero. one.", "... the pit is the shape of the rock ..."],
-	["... five of five. now drive north ...", "... it is not finished. it is not finished ...", "zero. zero. zero. zero."],
+	["... one is awake ...", "two. zero. four. eight.", "... it was lifted, not thrown ..."],
+	["... the stones count too ...", "four. zero. nine. six.", "... the river knows the old level ..."],
+	["... the hill one is the oldest ...", "one. zero. two. five.", "... what came up must sit somewhere ..."],
+	["... look up. listen at night ...", "seven. seven. zero. one.", "... the pit is the shape of the rock ..."],
+	["... all of them. now it can come down ...", "... it is not finished. it is not finished ...", "zero. zero. zero. zero."],
 ]
 const NUMBERS_LINES := [
 	"four. seven. one. one. zero.",
@@ -134,7 +134,9 @@ func _pick_line() -> void:
 				text = NUMBERS_LINES[_line_index % NUMBERS_LINES.size()]
 				var found := _strange_found()
 				if found > 0 and _line_index % 2 == 1:
-					var tier: Array = NUMBERS_BY_FOUND[mini(found, NUMBERS_BY_FOUND.size()) - 1]
+					var total := maxi(1, landmarks.strange_places.size() if landmarks else 5)
+					var tier_i := clampi(int(ceil(float(found) / total * NUMBERS_BY_FOUND.size())), 1, NUMBERS_BY_FOUND.size())
+					var tier: Array = NUMBERS_BY_FOUND[tier_i - 1]
 					text = tier[(_line_index / 2) % tier.size()]
 	_line_index += 1
 

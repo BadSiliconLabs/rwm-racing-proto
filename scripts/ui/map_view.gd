@@ -61,7 +61,9 @@ func _process(_dt: float) -> void:
 	var p := vehicle.global_position
 	for key in landmarks.strange_places:
 		var pos: Vector3 = landmarks.strange_places[key]
-		if not _discovered.has(key) and Vector2(p.x - pos.x, p.z - pos.z).length() < DISCOVER_RADIUS:
+		# sky islands count only once you are up there
+		var near: bool = p.distance_to(pos) < 45.0 if key.begins_with("sky_island") else Vector2(p.x - pos.x, p.z - pos.z).length() < DISCOVER_RADIUS
+		if not _discovered.has(key) and near:
 			_discovered[key] = true
 	if visible:
 		queue_redraw()

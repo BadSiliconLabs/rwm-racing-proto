@@ -479,6 +479,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				lv += f2 * t.acceleration * 0.55 * throttle_air * dt
 			if input.brake > 0.0:
 				lv -= flat_v * (1.0 - exp(-1.5 * input.brake * dt))
+			elif flying and throttle_air <= 0.0:
+				lv -= flat_v * (1.0 - exp(-0.9 * dt))      # hovering holds its place (the wind can't carry it off)
 			lv -= r2 * flat_v.dot(r2) * (1.0 - exp(-2.5 * dt))   # no sideways drifting
 			av.y = lerpf(av.y, -steer_smoothed * 1.4, 1.0 - exp(-4.0 * dt))
 			var tilt := up.cross(Vector3.UP)                      # keep level

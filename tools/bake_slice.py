@@ -532,6 +532,12 @@ def find_pois(surf, h, quarries, road_d=None):
             if at:
                 pois[key] = {"x": at[0], "z": at[1], "y": height_at(*at)}
                 taken.append(np.array(at))
+        # sky islands: high above the land, as far as possible from everything strange
+        for k in range(3):
+            at = far_from_taken(inner)
+            if at:
+                pois[f"sky_island_{k + 1}"] = {"x": at[0], "z": at[1], "y": height_at(*at)}
+                taken.append(np.array(at))
     return pois
 
 
