@@ -3,12 +3,13 @@
 `bake_slice.py` turns real open data into the game files in `data/slice/`. The baked files are
 committed, so you only need this to change the map.
 
-Scale: distances 1:10 and heights 1:4. The map is centred on lat 46.11, lon 12.87 (between
-Spilimbergo and the Cellina–Meduna magredi). `--size 2` (the current map) covers 40 × 40 km of real
-land (lat 45.93–46.29, lon 12.61–13.13): the Tagliamento from the Pinzano gorge down past
-Spilimbergo, the Cellina and Meduna magredi, the hills of San Daniele and the first Prealps to the
-north. It becomes 4 × 4 km in the game. `--size 1` is the original 20 km slice. Growing the map keeps
-the centre and the scale, so game coordinates and hand edits stay valid.
+Scale: distances 1:10 and heights 1:4. The current map (`--size 3 --centre 46.035,13.005`) covers
+60 × 60 km of real land (lat 45.765–46.305, lon 12.615–13.395): from Gemona, Tarcento and the first
+Prealps down to Portogruaro, Latisana and Cervignano, with Pordenone, Spilimbergo, Udine and
+Palmanova. It becomes 6 × 6 km in the game. `--size k` sets the size (k × 20 km real) and
+`--centre lat,lon` where it sits; the scale never changes. The centre is written into the map data,
+and saves, timed-run routes and editor edits made on an older centre are shifted automatically to
+stay on the same real place.
 
 ## 1. Get the source data
 
@@ -19,28 +20,31 @@ for t in N45_00_E012_00 N45_00_E013_00 N46_00_E012_00 N46_00_E013_00; do
   f=Copernicus_DSM_COG_10_${t}_DEM
   curl -O https://copernicus-dem-30m.s3.amazonaws.com/$f/$f.tif
 done
-# OpenStreetMap via Overpass, in four quadrants (one big query times out), then merged
+# OpenStreetMap via Overpass in 3 × 3 tiles (one big query times out; retry a tile that
+# comes back with "502 Gateway Timeout"), then merged
 T=path/to/repo/tools
-$T/fetch_osm.sh 45.93 12.61 46.11 12.87 osm_q_sw.json
-$T/fetch_osm.sh 45.93 12.87 46.11 13.13 osm_q_se.json
-$T/fetch_osm.sh 46.11 12.61 46.29 12.87 osm_q_nw.json
-$T/fetch_osm.sh 46.11 12.87 46.29 13.13 osm_q_ne.json
-python3 $T/merge_osm.py osm_40km.json osm_q_*.json
-# town / village / hamlet names (map labels and town signs); found by the bake next to osm_40km.json
-curl -A "orsetto-bake" -o places_40km.json --data-urlencode 'data=[out:json][timeout:120];node["place"~"^(town|village|hamlet)$"](45.93,12.61,46.29,13.13);out;' https://overpass-api.de/api/interpreter
+i=0
+for la in "45.765 45.945" "45.945 46.125" "46.125 46.305"; do
+  for lo in "12.615 12.875" "12.875 13.135" "13.135 13.395"; do
+    set -- $la $lo; bash $T/fetch_osm.sh $1 $3 $2 $4 osm60_$i.json; i=$((i+1)); sleep 5
+  done
+done
+python3 $T/merge_osm.py osm_60km.json osm60_*.json
+# city / town / village / hamlet names (map labels, town signs, petrol stations)
+curl -A "orsetto-bake" -o places_60km.json --data-urlencode 'data=[out:json][timeout:120];node["place"~"^(city|town|village|hamlet)$"](45.765,12.615,46.305,13.395);out;' https://overpass-api.de/api/interpreter
 ```
 
 ## 2. Bake
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-.venv/bin/python tools/bake_slice.py --size 2 \
+.venv/bin/python tools/bake_slice.py --size 3 --centre 46.035,13.005 \
   --dem ~/orsetto-data/Copernicus_DSM_COG_10_N4*_DEM.tif \
-  --osm ~/orsetto-data/osm_40km.json --out data/slice --preview /tmp/slice_preview.png
+  --osm ~/orsetto-data/osm_60km.json --out data/slice --preview /tmp/slice_preview.png
 godot --headless --path . --import      # refresh the imported colour texture
 ```
 
-About 70 seconds for the 40 km map. Hand edits from `data/edits/edits.json` are applied if the file
+About 5½ minutes for the 60 km map. Hand edits from `data/edits/edits.json` are applied if the file
 exists (`--edits` to use another file).
 
 ## 3. Edit by hand: the map editor

@@ -30,16 +30,41 @@ SECTIONS = ("terrain", "surface", "water", "roads_add", "roads_remove", "buildin
 ROAD_WIDTH = {"motorway": 10.0, "trunk": 9.0, "primary": 8.0, "secondary": 7.0, "tertiary": 6.0, "track": 3.0}
 
 
-def load(path):
+def load(path, centre=None, m_per_deg=None):
+    """Read the edits. If they were made on a map with another centre, every
+    coordinate is shifted so they stay on the same real place."""
     e = {k: [] for k in SECTIONS}
     e["pois"], e["caches"] = {}, {}
     if path and os.path.exists(path):
         d = json.load(open(path))
+        if centre and m_per_deg and "centre" in d and list(d["centre"]) != list(centre):
+            dx = (d["centre"][1] - centre[1]) * m_per_deg[0]
+            dz = (centre[0] - d["centre"][0]) * m_per_deg[1]
+            d = shift(d, dx, dz)
+            print(f"  edits shifted by ({dx:.0f}, {dz:.0f}) m for the new map centre")
         for k in SECTIONS:
             e[k] = list(d.get(k, []))
         e["pois"] = dict(d.get("pois", {}))
         e["caches"] = dict(d.get("caches", {}))
     return e
+
+
+def shift(d, dx, dz):
+    """Move every x/z (and road points) in an edits dict by (dx, dz)."""
+    out = dict(d)
+    for k in SECTIONS:
+        items = []
+        for b in d.get(k, []):
+            b = dict(b)
+            if "x" in b:
+                b["x"], b["z"] = b["x"] + dx, b["z"] + dz
+            if "pts" in b:
+                b["pts"] = [[p[0] + dx, p[1] + dz] for p in b["pts"]]
+            items.append(b)
+        out[k] = items
+    for k in ("pois", "caches"):
+        out[k] = {n: {"x": v["x"] + dx, "z": v["z"] + dz} for n, v in d.get(k, {}).items()}
+    return out
 
 
 def count(e):

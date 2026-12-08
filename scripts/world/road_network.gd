@@ -44,7 +44,9 @@ func build(w: SliceWorld) -> void:
 		_add_junction(j)
 	for key in _tools:
 		var mi := MeshInstance3D.new()
-		mi.mesh = (_tools[key] as SurfaceTool).commit()
+		var stool := _tools[key] as SurfaceTool
+		stool.index()            # shared vertices: about a third of the memory
+		mi.mesh = stool.commit()
 		mi.material_override = _mats[key.split("|")[1]]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
@@ -61,6 +63,9 @@ func build(w: SliceWorld) -> void:
 		cs.shape = shape
 		body.add_child(cs)
 		add_child(body)
+	# the builders hold every vertex again; the meshes and shapes have them now
+	_tools.clear()
+	_faces.clear()
 
 
 # --- helpers -------------------------------------------------------------------------

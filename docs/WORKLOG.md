@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.12.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.13.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,21 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.13.0: the map reaches Cervignano
+- 60 × 60 km of real land, 6 × 6 km in the game (was 40 / 4): lat 45.765–46.305, lon 12.615–13.395,
+  from Gemona and Tarcento down to Portogruaro, Latisana, Cervignano and Aquileia, with Pordenone,
+  Udine and Palmanova. 1,395 roads, 308 junctions, 2,671 buildings, 159k trees, 1,168 named places,
+  15 petrol stations (Udine, Pordenone, Palmanova, Cervignano, Latisana...), 414 direction signs.
+- The map centre moved south-east (46.035, 13.005), so game coordinates changed. The centre is now
+  stored in the map data, and saves (car position), timed-run routes and ghosts, and editor edits
+  made on the old centre are shifted automatically to the same real place. Trees knocked down are
+  forgotten (trees were placed afresh).
+- Bake: `--centre lat,lon`; cities count as towns. A road running beside a canal is no longer a
+  long "ford" (it stays above the water), and main roads cross small streams on culverts instead of
+  fording them: fords 427 → 35, water above road 19 → 4 samples.
+- Memory: the road builders are freed after building and road meshes are indexed: 915 → 480 MB
+  at startup on desktop (roads 540 → 105 MB). Startup about 1.7 s.
 
 ### v0.12.0: sky islands
 - Three sky islands hang 68–80 m up, far from the other strange places (POIs `sky_island_1..3`,

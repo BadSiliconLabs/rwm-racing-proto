@@ -31,12 +31,12 @@ What changed, release by release: [docs/WORKLOG.md](docs/WORKLOG.md).
 | ![](screenshots/slice/21_maize_lane.png) | ![](screenshots/slice/20_village.png) |
 | ![](screenshots/slice/06_floating_rock.png) | ![](screenshots/slice/07_night_lights.png) |
 
-**The world: 4 × 4 km built from real data**
-- 40 × 40 km of real land around Spilimbergo, scaled 1:10 (heights 1:4). It's built from the
+**The world: 6 × 6 km built from real data**
+- 60 × 60 km of real land from the Prealps to Cervignano, scaled 1:10 (heights 1:4). It's built from the
   Copernicus elevation model and OpenStreetMap; the pipeline is described in [tools/README.md](tools/README.md).
-- It includes the braided Tagliamento from the Pinzano gorge south, with live channels (some deep),
-  the Meduna and Cellina gravel beds, the magredi, the San Daniele hills, the first Prealps to the
-  north, field strips and poplar plantations.
+- It includes the braided Tagliamento from the Pinzano gorge to Latisana, with live channels (some
+  deep), the Meduna and Cellina gravel beds, the magredi, the San Daniele hills, the first Prealps,
+  Pordenone, Udine, Palmanova and Cervignano, field strips and poplar plantations.
 - **Map editor** (developer tool): `godot --path . res://editor/map_editor.tscn` paints terrain,
   ground, water and crops, draws and removes roads, places buildings, trees, points of interest
   and upgrade parts; the edits are re-applied by every bake. See [tools/README.md](tools/README.md).

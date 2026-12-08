@@ -290,6 +290,14 @@ def road_profile(chain, crossings, terrain, level_ext, wet, shingle, spacing):
         max_level = float(lv.max()) if len(lv) else float(prof[seg].max())
         min_level = float(lv.min()) if len(lv) else float(prof[seg].min())
         big = chain["kind"] != "track" and (wet_len > 10.0 or bed_len > 16.0)
+        along = chain["kind"] != "track" and (i1 - i0) * 2.0 > 60.0 and wet_len > 0.7 * (i1 - i0) * 2.0
+        if along:
+            # a road running beside a canal or stream is not crossing it: it
+            # just stays above the water (see near_water below)
+            continue
+        if not big and chain["kind"] in ("motorway", "trunk", "primary", "secondary"):
+            # main roads go over small streams on culverts, level, never through them
+            continue
         if big:
             a, b = max(0, i0 - 2), min(n - 1, i1 + 2)
             deck = max(max_level + 3.0, prof[a], prof[b])

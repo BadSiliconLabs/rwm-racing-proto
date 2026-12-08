@@ -21,6 +21,7 @@ var distance_km := 0.0
 var best_runs: Dictionary = {}
 var discovered: Dictionary = {}       ## strange places seen (map marks)
 var felled: Array = []                ## trees knocked down: [kx, kz] (SliceWorld.tree_key)
+var centre: Array = []                ## map centre (lat, lon) the save was made on
 
 
 func _init() -> void:
@@ -76,7 +77,7 @@ func to_dict() -> Dictionary:
 	return {
 		"v": VERSION, "owned": owned, "found": found, "loadout": loadout,
 		"car": [x.origin.x, x.origin.y, x.origin.z, x.basis.get_euler().y] if has_car_transform else [],
-		"fuel": fuel, "tod": time_of_day, "km": distance_km, "runs": best_runs, "seen": discovered, "felled": felled,
+		"fuel": fuel, "tod": time_of_day, "km": distance_km, "runs": best_runs, "seen": discovered, "felled": felled, "centre": centre,
 	}
 
 
@@ -99,6 +100,7 @@ func from_dict(d: Dictionary) -> void:
 	best_runs = d.get("runs", {})
 	discovered = d.get("seen", {})
 	felled = d.get("felled", [])
+	centre = d.get("centre", [46.11, 12.87])
 
 
 func save() -> bool:

@@ -53,8 +53,15 @@ func _ready() -> void:
 				persist = false
 	var resumed := persist and progress.load_save()
 	if resumed:
+		var moved := world.shift_from(progress.centre)
+		if moved != Vector2.ZERO:
+			# the map was grown around another centre: same real place, new
+			# coordinates. Trees were placed afresh, so felled ones come back.
+			progress.car_transform.origin += Vector3(moved.x, 0, moved.y)
+			progress.felled = []
 		for k in progress.felled:
 			world.felled[Vector2i(int(k[0]), int(k[1]))] = true
+	progress.centre = world.centre()
 	time_weather = TimeWeather.new()
 	time_weather.name = "TimeWeather"
 	time_weather.world = world

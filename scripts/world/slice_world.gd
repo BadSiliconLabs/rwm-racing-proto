@@ -52,6 +52,21 @@ func load_data() -> bool:
 	return heights.size() == grid * grid and surface.size() == surf_size * surf_size
 
 
+## The real lat/lon the map is centred on (older bakes: the original centre).
+func centre() -> Array:
+	return meta.get("centre", [46.11, 12.87])
+
+
+## How far (game metres, x/z) a point saved on a map with `old_centre` moves
+## on this map, so saves and edits stay on the same real place.
+func shift_from(old_centre: Array) -> Vector2:
+	var c := centre()
+	if old_centre.size() != 2 or (is_equal_approx(float(old_centre[0]), float(c[0])) and is_equal_approx(float(old_centre[1]), float(c[1]))):
+		return Vector2.ZERO
+	var m: Array = meta.get("m_per_deg", [2048.0 / 0.26, 2048.0 / 0.18])
+	return Vector2((float(old_centre[1]) - float(c[1])) * float(m[0]), (float(c[0]) - float(old_centre[0])) * float(m[1]))
+
+
 func poi(name: String) -> Dictionary:
 	return meta.pois.get(name, {})
 

@@ -182,16 +182,42 @@ func load_edits() -> void:
 	if FileAccess.file_exists(EDITS_PATH):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(EDITS_PATH))
 		if typeof(d) == TYPE_DICTIONARY:
+			# edits made on a map with another centre: shift them to stay put
+			if d.has("centre") and not meta.is_empty():
+				var c: Array = meta.get("centre", [46.11, 12.87])
+				var m: Array = meta.get("m_per_deg", [2048.0 / 0.26, 2048.0 / 0.18])
+				var dx := (float(d.centre[1]) - float(c[1])) * float(m[0])
+				var dz := (float(c[0]) - float(d.centre[0])) * float(m[1])
+				if absf(dx) > 0.01 or absf(dz) > 0.01:
+					d = _shift_edits(d, dx, dz)
+					dirty = true
 			for k in d:
 				if edits.has(k) and typeof(d[k]) == typeof(edits[k]):
 					edits[k] = d[k]
 	dirty = false
 
 
+func _shift_edits(d: Dictionary, dx: float, dz: float) -> Dictionary:
+	for k in SECTIONS:
+		for b in d.get(k, []):
+			if b.has("x"):
+				b.x = float(b.x) + dx
+				b.z = float(b.z) + dz
+			if b.has("pts"):
+				for q in b.pts:
+					q[0] = float(q[0]) + dx
+					q[1] = float(q[1]) + dz
+	for k in ["pois", "caches"]:
+		for n in d.get(k, {}):
+			d[k][n].x = float(d[k][n].x) + dx
+			d[k][n].z = float(d[k][n].z) + dz
+	return d
+
+
 func save_edits() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://data/edits"))
 	var f := FileAccess.open(EDITS_PATH, FileAccess.WRITE)
-	var out := {"version": 1}
+	var out := {"version": 1, "centre": meta.get("centre", [46.11, 12.87])}
 	for k in edits:
 		if (edits[k] is Array and not edits[k].is_empty()) or (edits[k] is Dictionary and not edits[k].is_empty()):
 			out[k] = edits[k]
@@ -498,7 +524,7 @@ func _build_ui() -> void:
 	bs.text = "Bake inputs (saved in user://map_editor.cfg)"
 	bs.add_theme_font_size_override("font_size", 12)
 	v.add_child(bs)
-	for k in [["python", _default_python()], ["dem", "~/orsetto-data/Copernicus_DSM_COG_10_N4*_DEM.tif"], ["osm", "~/orsetto-data/osm_40km.json"]]:
+	for k in [["python", _default_python()], ["dem", "~/orsetto-data/Copernicus_DSM_COG_10_N4*_DEM.tif"], ["osm", "~/orsetto-data/osm_60km.json"]]:
 		var le := LineEdit.new()
 		le.text = cfg.get_value("bake", k[0], k[1])
 		le.tooltip_text = k[0]
@@ -1029,12 +1055,13 @@ func bake() -> void:
 	var proj := ProjectSettings.globalize_path("res://")
 	var py: String = cfg.get_value("bake", "python", _default_python())
 	var dem: String = cfg.get_value("bake", "dem", "~/orsetto-data/Copernicus_DSM_COG_10_N4*_DEM.tif")
-	var osm: String = cfg.get_value("bake", "osm", "~/orsetto-data/osm_40km.json")
+	var osm: String = cfg.get_value("bake", "osm", "~/orsetto-data/osm_60km.json")
 	var k := int(round(size / 2048.0))
 	var log_path := ProjectSettings.globalize_path("user://bake.log")
 	var godot := OS.get_executable_path()
-	var cmd := "cd '%s' && '%s' tools/bake_slice.py --size %d --dem %s --osm %s --out data/slice --edits data/edits/edits.json > '%s' 2>&1 && '%s' --headless --path . --import >> '%s' 2>&1" % [
-		proj, py.replace("~", OS.get_environment("HOME")), k, dem.replace("~", OS.get_environment("HOME")), osm.replace("~", OS.get_environment("HOME")), log_path, godot, log_path]
+	var c: Array = meta.get("centre", [46.11, 12.87])
+	var cmd := "cd '%s' && '%s' tools/bake_slice.py --size %d --centre %s,%s --dem %s --osm %s --out data/slice --edits data/edits/edits.json > '%s' 2>&1 && '%s' --headless --path . --import >> '%s' 2>&1" % [
+		proj, py.replace("~", OS.get_environment("HOME")), k, str(c[0]), str(c[1]), dem.replace("~", OS.get_environment("HOME")), osm.replace("~", OS.get_environment("HOME")), log_path, godot, log_path]
 	_msg("Baking… (a few minutes; log in %s)" % log_path)
 	_baking = true
 	_bake_thread = Thread.new()

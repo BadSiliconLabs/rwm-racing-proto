@@ -47,8 +47,14 @@ SPACING = GAME_SIZE / (N - 1)
 S = 2048                    # surface/colour raster per side -> 1 m per px
 
 
-def set_size(k):
-    global LAT_N, LAT_S, LON_W, LON_E, GAME_SIZE, N, SPACING, S
+M_PER_DEG_LON = 2048 / (2 * HALF_LON)     # game metres per degree (fixed scale)
+M_PER_DEG_LAT = 2048 / (2 * HALF_LAT)
+
+
+def set_size(k, centre=None):
+    global LAT_N, LAT_S, LON_W, LON_E, GAME_SIZE, N, SPACING, S, CENTRE_LAT, CENTRE_LON
+    if centre:
+        CENTRE_LAT, CENTRE_LON = centre
     LAT_N, LAT_S = CENTRE_LAT + HALF_LAT * k, CENTRE_LAT - HALF_LAT * k
     LON_W, LON_E = CENTRE_LON - HALF_LON * k, CENTRE_LON + HALF_LON * k
     GAME_SIZE = 2048 * k
@@ -624,8 +630,10 @@ def load_places(args):
     out = []
     for e in json.load(open(path)).get("elements", []):
         t = e.get("tags", {})
-        if "lat" not in e or not t.get("name") or t.get("place") not in ("town", "village", "hamlet"):
+        if "lat" not in e or not t.get("name") or t.get("place") not in ("city", "town", "village", "hamlet"):
             continue
+        if t.get("place") == "city":
+            t = dict(t, place="town")          # cities are towns at this scale
         x, y = lonlat_to_px(e["lon"], e["lat"])
         if 30 <= x <= S - 30 and 30 <= y <= S - 30:
             out.append({"name": t["name"], "k": t["place"], "x": round(x - S / 2, 1), "z": round(y - S / 2, 1)})
@@ -645,12 +653,14 @@ def main():
     ap.add_argument("--max-track-km", type=float, default=14.0, help="total length of gravel tracks kept (game km)")
     ap.add_argument("--tertiary", action="store_true", help="also include tertiary roads")
     ap.add_argument("--size", type=int, default=1, help="map size multiplier (1 = 20 km real / 2 km game)")
+    ap.add_argument("--centre", default=None, help="map centre as lat,lon (default 46.11,12.87)")
     ap.add_argument("--edits", default="data/edits/edits.json", help="hand edits from the map editor")
     ap.add_argument("--places", default=None, help="OSM place nodes (towns, villages); default: places_*.json next to --osm")
     args = ap.parse_args()
-    set_size(args.size)
+    centre = tuple(float(v) for v in args.centre.split(",")) if args.centre else None
+    set_size(args.size, centre)
     args.max_track_km *= args.size * args.size
-    edits = ed.load(args.edits)
+    edits = ed.load(args.edits, (CENTRE_LAT, CENTRE_LON), (M_PER_DEG_LON, M_PER_DEG_LAT))
     print(f"map {GAME_SIZE} m, lat {LAT_S:.3f}..{LAT_N:.3f}, lon {LON_W:.3f}..{LON_E:.3f}, {ed.count(edits)} hand edits")
     rng = np.random.default_rng(1977)
     os.makedirs(args.out, exist_ok=True)
@@ -937,6 +947,7 @@ def main():
         "game_size": GAME_SIZE, "grid": N, "spacing": SPACING, "surface_size": S,
         "vscale": VSCALE, "hscale": 10,
         "bbox": {"lat_n": LAT_N, "lat_s": LAT_S, "lon_w": LON_W, "lon_e": LON_E},
+        "centre": [CENTRE_LAT, CENTRE_LON], "m_per_deg": [M_PER_DEG_LON, M_PER_DEG_LAT],
         "height_range": [float(h.min()), float(h.max())],
         "surfaces": {str(k): v[0] for k, v in SURFACES.items()},
         "surface_pixels": counts, "trees": int(len(trees)), "roads": len(road_json),

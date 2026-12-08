@@ -303,7 +303,15 @@ func _save() -> void:
 			g.store_buffer((r.ghost as PackedFloat32Array).to_byte_array())
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"routes": list}))
+		f.store_string(JSON.stringify({"routes": list, "centre": world.centre() if world else []}))
+
+
+func _shift_ghost(g: PackedFloat32Array, moved: Vector2) -> PackedFloat32Array:
+	if moved != Vector2.ZERO:
+		for i in range(0, g.size(), 7):
+			g[i] += moved.x
+			g[i + 2] += moved.y
+	return g
 
 
 func _load() -> void:
@@ -319,13 +327,18 @@ func _load() -> void:
 		var old := SAVE_PATH.replace(".json", "_ghost.bin")
 		if FileAccess.file_exists(old):
 			DirAccess.rename_absolute(ProjectSettings.globalize_path(old), ProjectSettings.globalize_path(_ghost_path(0)))
+	var moved := world.shift_from(d.get("centre", [46.11, 12.87])) if world else Vector2.ZERO
 	for i in list.size():
 		var e: Dictionary = list[i]
-		var st: Array = e.start
-		var fi: Array = e.finish
+		var st: Array = e.start.duplicate()
+		var fi: Array = e.finish.duplicate()
+		st[0] += moved.x
+		st[2] += moved.y
+		fi[0] += moved.x
+		fi[2] += moved.y
 		var gp := _ghost_path(i)
 		routes.append({"start": Vector3(st[0], st[1], st[2]), "yaw": float(st[3]), "finish": Vector3(fi[0], fi[1], fi[2]),
 			"best": float(e.get("best", 0.0)), "flags": [],
-			"ghost": FileAccess.get_file_as_bytes(gp).to_float32_array() if FileAccess.file_exists(gp) else PackedFloat32Array()})
+			"ghost": _shift_ghost(FileAccess.get_file_as_bytes(gp).to_float32_array(), moved) if FileAccess.file_exists(gp) else PackedFloat32Array()})
 	state = _idle_state()
 	_rebuild_flags.call_deferred()
