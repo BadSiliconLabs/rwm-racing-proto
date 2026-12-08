@@ -106,19 +106,21 @@ func _draw() -> void:
 			if dst.has_point(fp):
 				_label(font, fp, "BENZINA", ink)
 		_label(font, _to_screen(landmarks.workshop_zone.global_position.x, landmarks.workshop_zone.global_position.z, view, dst), "OFFICINA", ink)
-	# villages and towns (hamlets only when zoomed in); a name that would overlap
-	# one already written is left out, like on a real road map
+	# a name that would overlap one already written is left out
 	var used: Array[Rect2] = []
 	var hp0 := world.poi("hamlet")
 	if not hp0.is_empty():
 		var c0 := _to_screen(hp0.x, hp0.z, view, dst)
 		used.append(Rect2(c0 + Vector2(-60, -70 if zoomed else -40), Vector2(120, 34)))
-	for t in world.meta.get("towns", []):
-		if t.k == "hamlet" and not zoomed:
-			continue
+	# only the comuni (municipalities), at their seat, like a road map;
+	# older bakes without them fall back to towns and villages
+	var names: Array = world.meta.get("comuni", [])
+	if names.is_empty():
+		names = world.meta.get("towns", []).filter(func(x): return x.k != "hamlet")
+	for t in names:
 		if str(t.name) == landmarks.hamlet_name:
 			continue
-		var fs: int = 13 if t.k == "town" else (11 if t.k == "village" else 10)
+		var fs := 12 if zoomed else 11
 		var tp := _to_screen(t.x, t.z, view, dst)
 		if not dst.has_point(tp):
 			continue

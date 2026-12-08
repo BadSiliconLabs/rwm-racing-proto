@@ -271,7 +271,8 @@ def make_detail(rng):
 
 # --- OSM -> land cover, water, ways --------------------------------------------------
 AREA_ORDER = [0, 4, 7, 3, 8, 2]
-ROAD_WIDTH = {"motorway": 10, "trunk": 9, "primary": 8, "secondary": 7, "tertiary": 6}
+# by class, so a strada statale reads clearly wider than a provinciale
+ROAD_WIDTH = {"motorway": 13, "trunk": 10.5, "primary": 8.5, "secondary": 6, "tertiary": 5}
 WATERWAY = {"river": (11, 0.0), "canal": (4, 80.0), "stream": (2.5, 120.0)}   # width, minimum length (m)
 COLORS = {k: v[1] for k, v in SURFACES.items()}
 
@@ -618,6 +619,33 @@ def direction_signs(chains, clusters, node_h, towns):
     return out
 
 
+def load_comuni(args):
+    """The comuni (municipalities) for the map labels: the seat (admin_centre
+    node) of each, or the middle of its boundary if it has none."""
+    path = args.comuni
+    if path is None:
+        cand = os.path.join(os.path.dirname(args.osm), os.path.basename(args.osm).replace("osm_", "comuni_"))
+        path = cand if os.path.exists(cand) else None
+    if not path or not os.path.exists(path):
+        return []
+    d = json.load(open(path)).get("elements", [])
+    seats = {e["tags"].get("name"): e for e in d if e["type"] == "node" and "tags" in e}
+    out = []
+    for r in d:
+        if r["type"] != "relation":
+            continue
+        name = r.get("tags", {}).get("name")
+        if not name:
+            continue
+        n = seats.get(name)
+        lat, lon = (n["lat"], n["lon"]) if n else (r["center"]["lat"], r["center"]["lon"])
+        x, y = lonlat_to_px(lon, lat)
+        if 20 <= x <= S - 20 and 20 <= y <= S - 20:
+            out.append({"name": name, "x": round(x - S / 2, 1), "z": round(y - S / 2, 1)})
+    print(f"  {len(out)} comuni on the map")
+    return out
+
+
 def load_places(args):
     """Town, village and hamlet names inside the map, in game coordinates."""
     path = args.places
@@ -655,6 +683,7 @@ def main():
     ap.add_argument("--size", type=int, default=1, help="map size multiplier (1 = 20 km real / 2 km game)")
     ap.add_argument("--centre", default=None, help="map centre as lat,lon (default 46.11,12.87)")
     ap.add_argument("--edits", default="data/edits/edits.json", help="hand edits from the map editor")
+    ap.add_argument("--comuni", default=None, help="OSM comuni (admin_level 8) with their seats; default: comuni_*.json next to --osm")
     ap.add_argument("--places", default=None, help="OSM place nodes (towns, villages); default: places_*.json next to --osm")
     args = ap.parse_args()
     centre = tuple(float(v) for v in args.centre.split(",")) if args.centre else None
@@ -955,6 +984,7 @@ def main():
         "pois": pois,
         "caches": edits["caches"],
         "towns": towns,
+        "comuni": load_comuni(args),
         "direction_signs": dir_signs,
         "edits_applied": {k: len(edits[k]) for k in ed.SECTIONS},
         "attribution": "Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.",

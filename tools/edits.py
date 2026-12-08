@@ -27,7 +27,7 @@ from scipy import ndimage
 
 SECTIONS = ("terrain", "surface", "water", "roads_add", "roads_remove", "buildings_add",
             "buildings_remove", "crops", "trees_add", "trees_remove")
-ROAD_WIDTH = {"motorway": 10.0, "trunk": 9.0, "primary": 8.0, "secondary": 7.0, "tertiary": 6.0, "track": 3.0}
+ROAD_WIDTH = {"motorway": 13.0, "trunk": 10.5, "primary": 8.5, "secondary": 6.0, "tertiary": 5.0, "track": 3.0}
 
 
 def load(path, centre=None, m_per_deg=None):

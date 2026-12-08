@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.13.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.13.1**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,14 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.13.1: comuni on the map, two-sided signs, road widths by class
+- The paper map names only the comuni (municipalities), at their seat, from OSM admin_level 8
+  boundaries (`comuni_60km.json`; 119 inside the map); frazioni and località are no longer labelled.
+  Town signs still stand at frazioni, as in reality.
+- Town and direction signs have their text on both faces, each reading the right way round.
+- Roads are as wide as their class: motorway 13 m, trunk 10.5, primary (strade statali) 8.5,
+  secondary (provinciali) 6, tertiary 5 (was 10 / 9 / 8 / 7 / 6).
 
 ### v0.13.0: the map reaches Cervignano
 - 60 × 60 km of real land, 6 × 6 km in the game (was 40 / 4): lat 45.765–46.305, lon 12.615–13.395,

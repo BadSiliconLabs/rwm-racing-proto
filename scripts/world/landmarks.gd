@@ -350,7 +350,9 @@ func _town_sign(pos: Vector3, facing: Vector3, name := "") -> void:
 	_static_box(self, Vector3(0.1, 2.2, 0.1), Transform3D(b, Vector3(pos.x, g + 1.1, pos.z) + b.x * (w * 0.4)), post)
 	_static_box(self, Vector3(w, 0.8, 0.06), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _sign_black(), false)
 	_static_box(self, Vector3(w - 0.15, 0.66, 0.08), Transform3D(b, Vector3(pos.x, g + 2.2, pos.z)), _sign_white(), false)
-	_label(Vector3(pos.x, g + 2.2, pos.z) + facing.normalized() * 0.06, text, b, 0.5, Color(0.08, 0.08, 0.08))
+	# the name on both faces, each reading the right way round
+	_label(Vector3(pos.x, g + 2.2, pos.z) + facing.normalized() * 0.06, text, b, 0.5, Color(0.08, 0.08, 0.08), Color(0, 0, 0, 0), false)
+	_label(Vector3(pos.x, g + 2.2, pos.z) - facing.normalized() * 0.06, text, b * Basis(Vector3.UP, PI), 0.5, Color(0.08, 0.08, 0.08), Color(0, 0, 0, 0), false)
 
 
 var _sign_mats := []
@@ -489,7 +491,8 @@ func _build_direction_signs() -> void:
 		_static_box(self, Vector3(0.08, 2.0, 0.08), Transform3D(b, Vector3(pos.x, g + 1.0, pos.z)), post)
 		_static_box(self, Vector3(w, 0.5, 0.05), Transform3D(b, Vector3(pos.x, g + 1.95, pos.z)), _sign_black(), false)
 		_static_box(self, Vector3(w - 0.1, 0.4, 0.07), Transform3D(b, Vector3(pos.x, g + 1.95, pos.z)), _sign_white(), false)
-		_label(Vector3(pos.x, g + 1.95, pos.z) + facing * 0.05, text, b, 0.34, Color(0.08, 0.08, 0.08))
+		_label(Vector3(pos.x, g + 1.95, pos.z) + facing * 0.05, text, b, 0.34, Color(0.08, 0.08, 0.08), Color(0, 0, 0, 0), false)
+		_label(Vector3(pos.x, g + 1.95, pos.z) - facing * 0.05, text, b * Basis(Vector3.UP, PI), 0.34, Color(0.08, 0.08, 0.08), Color(0, 0, 0, 0), false)
 
 
 ## A town sign by the road at every other town and village on the map (spot
@@ -505,7 +508,7 @@ func _build_town_signs() -> void:
 		_town_sign(Vector3(sg[0], 0, sg[1]), Vector3(sg[2], 0, sg[3]), str(t.name))
 
 
-func _label(pos: Vector3, text: String, b: Basis, px: float, col: Color, outline := Color(0, 0, 0, 0)) -> void:
+func _label(pos: Vector3, text: String, b: Basis, px: float, col: Color, outline := Color(0, 0, 0, 0), double_sided := true) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 64
@@ -513,7 +516,7 @@ func _label(pos: Vector3, text: String, b: Basis, px: float, col: Color, outline
 	l.modulate = col
 	l.outline_modulate = outline
 	l.outline_size = 12 if outline.a > 0.0 else 0
-	l.double_sided = true
+	l.double_sided = double_sided
 	l.transform = Transform3D(b, pos)
 	add_child(l)
 

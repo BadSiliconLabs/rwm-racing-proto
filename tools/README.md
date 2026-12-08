@@ -30,7 +30,9 @@ for la in "45.765 45.945" "45.945 46.125" "46.125 46.305"; do
   done
 done
 python3 $T/merge_osm.py osm_60km.json osm60_*.json
-# city / town / village / hamlet names (map labels, town signs, petrol stations)
+# comuni (admin_level 8) and their seats: the names on the paper map
+curl -A "orsetto-bake" -o comuni_60km.json --data-urlencode 'data=[out:json][timeout:180];rel["boundary"="administrative"]["admin_level"="8"](45.765,12.615,46.305,13.395)->.c;.c out tags center;node(r.c:"admin_centre");out;' https://overpass-api.de/api/interpreter
+# city / town / village / hamlet names (town signs, direction signs, petrol stations)
 curl -A "orsetto-bake" -o places_60km.json --data-urlencode 'data=[out:json][timeout:120];node["place"~"^(city|town|village|hamlet)$"](45.765,12.615,46.305,13.395);out;' https://overpass-api.de/api/interpreter
 ```
 
