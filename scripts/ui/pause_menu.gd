@@ -72,9 +72,13 @@ func _ready() -> void:
 	_slider("Volume", "master")
 	_slider("Engine", "engine")
 	_slider("Radio", "radio")
-	_button("Tow me back to Spilimbergo", func(): action.emit("home"); close())
-	_button("Unlock all parts", func(): action.emit("unlock_all"); close())
-	_reset_btn = _button("Start over (forget found parts)", _reset_pressed)
+	if Net.in_match:
+		_button("Leave the match", func(): close(); action.emit("leave"))
+		_reset_btn = Button.new()
+	else:
+		_button("Tow me back to Spilimbergo", func(): action.emit("home"); close())
+		_button("Unlock all parts", func(): action.emit("unlock_all"); close())
+		_reset_btn = _button("Start over (forget found parts)", _reset_pressed)
 	_reset_btn.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 	var credits := Label.new()
 	credits.text = CREDITS
@@ -159,7 +163,7 @@ func open() -> void:
 	visible = true
 	_confirm_reset = false
 	_reset_btn.text = "Start over (forget found parts)"
-	get_tree().paused = true
+	get_tree().paused = not Net.in_match       # a match goes on without you
 	_fit()
 	(_box.get_child(1) as Button).grab_focus()
 

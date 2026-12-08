@@ -10,6 +10,7 @@ var world: SliceWorld
 var vehicle: ArcadeVehicle
 var landmarks: Landmarks
 var runs: RunManager
+var rules: MatchRules          ## during a match: zone, pings, team mates
 var zoomed := false
 
 var _tex: Texture2D
@@ -150,6 +151,8 @@ func _draw() -> void:
 			_mark(font, _to_screen(r.finish.x, r.finish.z, view, dst), "F%d" % (i + 1), Color(0.5, 0.1, 0.1))
 		if runs.state == RunManager.State.START_PLACED:
 			_mark(font, _to_screen(runs._start.x, runs._start.z, view, dst), "S", Color(0.1, 0.5, 0.2))
+	if rules:
+		_draw_match(font, view, dst)
 	# the car: an arrow pointing where it faces
 	var cp := _to_screen(car.x, car.z, view, dst)
 	var f := -vehicle.global_basis.z
@@ -172,6 +175,31 @@ func _label(font: Font, p: Vector2, text: String, col: Color, fs := 13) -> void:
 	draw_circle(p, 4.0, col)
 	draw_string_outline(font, p + Vector2(-w * 0.5, -8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.95, 0.92, 0.82))
 	draw_string(font, p + Vector2(-w * 0.5, -8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _draw_match(font: Font, view: Rect2, dst: Rect2) -> void:
+	# the play zone
+	if rules.zone.kind != "map":
+		var c := rules.zone_centre()
+		var cs := _to_screen(c.x, c.z, view, dst)
+		var rs := rules.radius() / view.size.x * dst.size.x
+		draw_arc(cs, rs, 0.0, TAU, 96, Color(1.0, 0.5, 0.15, 0.9), 3.0, true)
+	# hiders pinged (hunters only), fading
+	if rules.my_role() == "hunter":
+		for id in rules.pings:
+			var pg: Dictionary = rules.pings[id]
+			var a := clampf(1.0 - float(pg.age) / 40.0, 0.2, 1.0)
+			_mark(font, _to_screen(pg.pos.x, pg.pos.z, view, dst), "?", Color(0.8, 0.1, 0.05, a))
+	# team mates
+	var me := Net.my_id()
+	for id in rules.roles:
+		if id == me or rules.roles[id] != rules.my_role():
+			continue
+		var v: Node3D = rules.game.car_of(id)
+		if v and v.visible:
+			var p := _to_screen(v.global_position.x, v.global_position.z, view, dst)
+			draw_circle(p, 6.0, Color(1.0, 0.4, 0.3) if rules.roles[id] == "hunter" else Color(0.3, 0.8, 0.4))
+			draw_string(font, p + Vector2(8, 4), rules.player_name(id), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.15, 0.1, 0.05))
 
 
 func _mark(font: Font, p: Vector2, text: String, col: Color) -> void:

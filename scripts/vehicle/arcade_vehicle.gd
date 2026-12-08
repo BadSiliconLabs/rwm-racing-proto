@@ -80,9 +80,18 @@ var surface_rough: float = 0.0
 var water_depth: float = 0.0
 var limp := false
 var flying := false          ## the floating stone is lifting the car this tick
+## Another player's car in multiplayer: not simulated here, it follows the
+## snapshots its owner sends (smoothly, ~0.1 s behind) as a kinematic body,
+## so the local car still bumps into it.
+var remote := false
+var _snaps: Array = []       # [arrival time, PackedFloat32Array snapshot]
+const SNAP_DELAY := 0.1
 
 
 func _ready() -> void:
+	if remote:
+		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		freeze = true
 	if tuning == null:
 		tuning = VehicleTuning.new()
 	base_tuning = tuning
@@ -650,3 +659,67 @@ func _apply_state_now(state: PhysicsDirectBodyState3D, s: VehicleState) -> void:
 	if not s.loadout.is_empty() and s.loadout != loadout.to_dict():
 		loadout.from_dict(s.loadout)
 		_refresh_tuning.call_deferred()
+
+
+
+# =============================================================================
+# Network snapshots
+# =============================================================================
+## This car's state as a small packet: position, rotation, velocity, steering
+## and a few flags (lights, flying, boost, drift direction).
+func make_snapshot() -> PackedByteArray:
+	var xf := global_transform
+	var q := xf.basis.get_rotation_quaternion()
+	var v := linear_velocity
+	var flags := int(lights_on) | (int(flying) << 1) | (int(boost_active) << 2) | ((drift_dir + 1) << 3)
+	return PackedFloat32Array([xf.origin.x, xf.origin.y, xf.origin.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z,
+		steer_smoothed, forward_speed, float(flags)]).to_byte_array()
+
+
+func push_snapshot(bytes: PackedByteArray) -> void:
+	var f := bytes.to_float32_array()
+	if f.size() < 13:
+		return
+	_snaps.append([Time.get_ticks_msec() / 1000.0, f])
+	if _snaps.size() > 30:
+		_snaps.pop_front()
+
+
+func _physics_process(_dt: float) -> void:
+	if not remote or _snaps.is_empty():
+		return
+	var t := Time.get_ticks_msec() / 1000.0 - SNAP_DELAY
+	var a: Array = _snaps[0]
+	var b: Array = _snaps[0]
+	for i in range(_snaps.size() - 1):
+		if _snaps[i][0] <= t and _snaps[i + 1][0] >= t:
+			a = _snaps[i]
+			b = _snaps[i + 1]
+			break
+		if _snaps[i + 1][0] < t:
+			a = _snaps[i + 1]
+			b = _snaps[i + 1]
+	var fa: PackedFloat32Array = a[1]
+	var fb: PackedFloat32Array = b[1]
+	var u := 0.0
+	if b[0] > a[0]:
+		u = clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0)
+	var pa := Vector3(fa[0], fa[1], fa[2])
+	var pb := Vector3(fb[0], fb[1], fb[2])
+	var pos := pa.lerp(pb, u)
+	if a == b:
+		# no newer snapshot yet: carry on with the last velocity for a moment
+		pos += Vector3(fb[7], fb[8], fb[9]) * clampf(t - float(b[0]), 0.0, 0.25)
+	var qa := Quaternion(fa[3], fa[4], fa[5], fa[6])
+	var qb := Quaternion(fb[3], fb[4], fb[5], fb[6])
+	global_transform = Transform3D(Basis(qa.slerp(qb, u)), pos)
+	linear_velocity = Vector3(fb[7], fb[8], fb[9])
+	steer_smoothed = lerpf(fa[10], fb[10], u)
+	forward_speed = lerpf(fa[11], fb[11], u)
+	speed = linear_velocity.length()
+	var flags := int(fb[12])
+	lights_on = (flags & 1) != 0
+	flying = (flags & 2) != 0
+	boost_active = (flags & 4) != 0
+	drift_dir = ((flags >> 3) & 3) - 1
+	grounded_count = 0 if flying else 4

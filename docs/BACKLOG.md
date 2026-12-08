@@ -83,6 +83,15 @@ For reference, **Milestone 1** (the vertical slice) covers only:
 
 ## Multiplayer
 
+Done in v0.14: LAN host/join with discovery, lobby with settings, Infection rounds, bump to tag,
+zones, pings, snapshot sync (each player simulates their own car; others follow snapshots).
+
+- [ ] More modes: one fugitive (classic manhunt), hide-then-hunt without infection
+- [ ] Online play (relay / dedicated server); joining a round in progress as a spectator
+- [ ] Per-player loadouts chosen in the lobby; host rules for parts
+- [ ] Hiders' tools: decoy pings, switching lights off, horn as bait; hunters' tools: radio triangulation
+- [ ] Scoreboard across rounds
+
 - [ ] Up to 10 players in one shared world
 - [ ] Host-based setup on Godot's high-level multiplayer (ENet; WebSocket/WebRTC if needed)
 - [ ] Clients send `VehicleInput` bytes every tick (redundantly, last N inputs, unreliable channel)

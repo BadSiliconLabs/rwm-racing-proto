@@ -4,7 +4,7 @@ Running log of autonomous work sessions, newest first.
 
 ## 2026-12-05: summary for review
 
-Releases (APK on each): v0.7.4 → **v0.13.1**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
+Releases (APK on each): v0.7.4 → **v0.14.0**, https://github.com/BadSiliconLabs/rwm-racing-proto/releases
 
 - **Upgrades** (v0.8): 10 slots, 16 parts found in the world (wrecks, sheds, tarps at dead-end
   tracks; radio hints), fitted at the workshop with a slot / part / stats panel; every part changes
@@ -28,6 +28,27 @@ away); a few primary-road samples above 20% grade in the hills; the `14_junction
 `tests/slice_screens.gd` has an upside-down camera (old, test-only).
 
 ## 2026-12-05: upgrades, saving, map editor
+
+### v0.14.0: hide and seek on the local network
+- **Main menu**: your name and car colour; SANDBOX (the game so far: free driving, parts,
+  saving), HOST A GAME, JOIN A GAME (games on the same Wi-Fi are listed automatically; or type the
+  host's address, shown in the host's lobby).
+- **Lobby**: players, and the host's round settings: mode (Infection), play area (whole map / zone
+  around a comune / shrinking zone, with radius), head start, round length, hunters at the start,
+  how often hiders are pinged, time of day.
+- **Infection round**: hiders spawn spread out on roads in the zone and get a head start while the
+  hunters wait behind a dark screen; then a hunter **bumping** a hider catches them and the hider
+  becomes a hunter (flashing beacon on the roof). Hunters get the hiders' positions on the map and
+  as red columns every N seconds (twice as often in the last third). Hiders outside the zone for
+  10 s count as caught. The round ends when everyone is a hunter (hunters win) or when time runs out
+  (the survivors win), then everyone goes back to the lobby. Name tags show your own team; hiders
+  also see the hunters. The zone is an orange wall in the world and a circle on the map.
+- **Networking**: Godot ENet, one host, up to 10 players. Every player simulates their own car and
+  sends a 52-byte snapshot ~30 times a second; other cars follow the snapshots 0.1 s behind as
+  kinematic bodies (so bumps work). The host owns roles, timers, pings and decides tags (both cars
+  must be within 9 m). Android: Wi-Fi multicast permission added for finding games.
+- Test: `tests/net_test.gd` runs two game instances (host and client) through discovery, lobby,
+  a round with a catch, infection, the hunters' win and the return to the lobby.
 
 ### v0.13.1: comuni on the map, two-sided signs, road widths by class
 - The paper map names only the comuni (municipalities), at their seat, from OSM admin_level 8

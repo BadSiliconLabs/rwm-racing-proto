@@ -30,6 +30,14 @@ var persist := true
 var pixel_mode := true
 var menu: PauseMenu
 var _autosave := 0.0
+# --- multiplayer match (Net.in_match) ---
+var match_rules: MatchRules
+var hud: MatchHud
+var remotes := {}                 ## peer id -> ArcadeVehicle following that player's snapshots
+var _send_tick := 0
+var _zone_wall: MeshInstance3D
+var _beacons := {}                ## peer id -> [Node3D, OmniLight3D]
+var _ping_marks: Array[Node3D] = []
 
 var _stopped_in_shop := 0.0
 var _shop_open_done := false
@@ -42,6 +50,8 @@ func _ready() -> void:
 		return
 	# tests run as a custom SceneTree script: keep them away from the player's save
 	if get_tree().get_script() != null:
+		persist = false
+	if Net.in_match:
 		persist = false
 	# the map editor's "Play here": --spawn=x,z (no save file involved)
 	var dev_spawn := Vector2.INF
@@ -88,10 +98,11 @@ func _ready() -> void:
 	world_root.add_child(landmarks)
 	landmarks.build(world)
 
-	caches = PartCaches.new()
-	caches.name = "PartCaches"
-	world_root.add_child(caches)
-	caches.build(world, landmarks, progress)
+	if not Net.in_match:
+		caches = PartCaches.new()
+		caches.name = "PartCaches"
+		world_root.add_child(caches)
+		caches.build(world, landmarks, progress)
 
 	var start := landmarks.spawn
 	if resumed and progress.has_car_transform and world.in_bounds(progress.car_transform.origin.x, progress.car_transform.origin.z, 20.0):
@@ -106,19 +117,21 @@ func _ready() -> void:
 		if progress.time_of_day >= 0.0:
 			time_weather.hours = progress.time_of_day
 		car.condition.odometer = progress.distance_km
-	caches.vehicle = car
+	if caches:
+		caches.vehicle = car
+		caches.part_found.connect(_on_part_found)
 	radio.caches = caches
 	radio.progress = progress
-	caches.part_found.connect(_on_part_found)
 	streamer.anchors.append(car)
 	streamer.prime(car.global_position)
 
-	runs = RunManager.new()
-	runs.name = "Runs"
-	runs.vehicle = car
-	runs.world = world
-	world_root.add_child(runs)
-	runs.message.connect(dashboard.lcd_message)
+	if not Net.in_match:
+		runs = RunManager.new()
+		runs.name = "Runs"
+		runs.vehicle = car
+		runs.world = world
+		world_root.add_child(runs)
+		runs.message.connect(dashboard.lcd_message)
 
 	camera = ChaseCamera.new()
 	camera.name = "Camera"
@@ -158,6 +171,11 @@ func _ready() -> void:
 		var st := PauseMenu.load_settings()
 		for k in st:
 			_apply_setting(k, st[k])
+	if Net.in_match:
+		var st2 := PauseMenu.load_settings()
+		for k in st2:
+			_apply_setting(k, st2[k])
+		_setup_match()
 
 
 func spawn_vehicle(peer_id: int, xf: Transform3D, is_local: bool) -> ArcadeVehicle:
@@ -219,7 +237,7 @@ func toggle_free_camera() -> void:
 func _process(_dt: float) -> void:
 	if car == null:
 		return
-	if Input.is_action_just_pressed("run_flag") or touch.consume("flag"):
+	if (Input.is_action_just_pressed("run_flag") or touch.consume("flag")) and runs:
 		runs.flag_pressed()
 	if Input.is_action_just_pressed("radio") or touch.consume("radio"):
 		radio.next_station()
@@ -238,6 +256,8 @@ func _physics_process(dt: float) -> void:
 	if _autosave > 30.0:
 		_autosave = 0.0
 		save_game()
+	if Net.in_match:
+		_match_tick(dt)
 	# crops give way under the car: its underside, plus a short look ahead
 	# (~0.1 s) to hide the tile rebuild, without bending them visibly early
 	var v := car.linear_velocity
@@ -267,8 +287,8 @@ func _physics_process(dt: float) -> void:
 		if car.condition.fuel > before and _fuel_msg_timer <= 0.0:
 			_fuel_msg_timer = 0.25
 			dashboard.lcd_message("BENZINA\n%.1f / %.0f l" % [car.condition.fuel, car.tuning.fuel_capacity], 1.5)
-	# workshop: stop inside to open the panel
-	var in_shop := landmarks.workshop_zone.overlaps_body(car)
+	# workshop: stop inside to open the panel (not during a match)
+	var in_shop := landmarks.workshop_zone.overlaps_body(car) and not Net.in_match
 	if in_shop and car.linear_velocity.length() < 1.0:
 		_stopped_in_shop += dt
 		if _stopped_in_shop > 0.6 and not garage.visible and not _shop_open_done:
@@ -364,6 +384,8 @@ func _on_menu_action(what: String) -> void:
 		"quit":
 			save_game()
 			get_tree().quit()
+		"leave":
+			Net.leave()
 		"unlock_all":
 			for id in PartsCatalog.PARTS:
 				progress.add_part(id)
@@ -407,3 +429,230 @@ func _ram_trees() -> void:
 
 func camera_shake(amount: float) -> void:
 	camera.add_trauma(amount)
+
+
+
+# =============================================================================
+# Multiplayer match
+# =============================================================================
+func _setup_match() -> void:
+	var t: Array = Net.TIMES[clampi(int(Net.settings.get("time", 0)), 0, Net.TIMES.size() - 1)]
+	time_weather.hours = float(t[0])
+	time_weather.paused = true          # everyone plays at the same hour
+	var me := Net.my_id()
+	var info: Dictionary = Net.players.get(me, Net.my_info())
+	car.set_loadout_dict(info.get("loadout", {}))
+	car.set_meta("peer_id", me)
+	_paint(car, Color(info.get("color", "b82919")))
+	for id in Net.players:
+		if id != me:
+			_spawn_remote(id)
+	Net.car_state.connect(_on_car_state)
+	Net.session_ended.connect(_on_session_ended)
+	match_rules = MatchRules.new()
+	match_rules.name = "Match"
+	match_rules.game = self
+	add_child(match_rules)
+	hud = MatchHud.new()
+	hud.rules = match_rules
+	$UI.add_child(hud)
+	$UI.move_child(hud, 1)
+	map_view.rules = match_rules
+	_zone_wall = _make_zone_wall()
+	world_root.add_child(_zone_wall)
+	credits.visible = false
+	match_rules.local_ready.call_deferred()
+
+
+func _paint(v: ArcadeVehicle, c: Color) -> void:
+	var vis := v.get_node_or_null("Visuals")
+	if vis and vis.has_method("set_color"):
+		vis.set_color(c)
+
+
+func _spawn_remote(id: int) -> void:
+	var info: Dictionary = Net.players.get(id, {})
+	var v := OrsettoScene.instantiate() as ArcadeVehicle
+	v.remote = true
+	v.name = "Remote_%d" % id
+	v.set_meta("peer_id", id)
+	v.world = world
+	v.transform = Transform3D(Basis.IDENTITY, Vector3(0, -800, 0))
+	v.visible = false
+	world_root.add_child(v)
+	v.set_loadout_dict(info.get("loadout", {}))
+	_paint(v, Color(info.get("color", "2f5ab2")))
+	var tag := Label3D.new()
+	tag.name = "NameTag"
+	tag.text = str(info.get("name", "?"))
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.fixed_size = true
+	tag.pixel_size = 0.0022
+	tag.font_size = 40
+	tag.outline_size = 10
+	tag.position = Vector3(0, 2.4, 0)
+	v.add_child(tag)
+	remotes[id] = v
+
+
+func remove_remote(id: int) -> void:
+	if remotes.has(id):
+		(remotes[id] as Node).queue_free()
+		remotes.erase(id)
+
+
+func car_of(id: int) -> Node3D:
+	if id == Net.my_id():
+		return car
+	return remotes.get(id)
+
+
+func _on_car_state(id: int, bytes: PackedByteArray) -> void:
+	var v: ArcadeVehicle = remotes.get(id)
+	if v:
+		v.push_snapshot(bytes)
+		v.visible = true
+
+
+## Start of the round: move to the spawn point the host picked.
+func place_local(pos: Vector3, yaw: float) -> void:
+	_teleport(Transform3D(Basis(Vector3.UP, yaw), pos))
+
+
+## Hunters wait during the head start (and everyone stops at the end).
+func hold_local(on: bool) -> void:
+	var p := car.get_node_or_null("LocalInput") as LocalInputProvider
+	if p:
+		p.enabled = not on
+	if on:
+		var st := car.get_state()
+		st.linear_velocity = Vector3.ZERO
+		st.angular_velocity = Vector3.ZERO
+		car.set_state(st)
+
+
+## Hunters carry a flashing beacon; name tags show your own team (hiders also
+## see the hunters, hunters never see hiders' names through the hedges).
+func apply_roles(r: Dictionary) -> void:
+	var me := Net.my_id()
+	var my_role: String = r.get(me, "")
+	for id in r:
+		var v := car_of(id)
+		if v == null:
+			continue
+		var hunter: bool = r[id] == "hunter"
+		if hunter and not _beacons.has(id):
+			_beacons[id] = _make_beacon(v)
+		if _beacons.has(id):
+			(_beacons[id][0] as Node3D).visible = hunter
+		var tag := v.get_node_or_null("NameTag") as Label3D
+		if tag:
+			tag.visible = hunter or my_role == "hider"
+			tag.modulate = Color(1.0, 0.45, 0.35) if hunter else Color(0.55, 1.0, 0.6)
+
+
+func _make_beacon(v: Node3D) -> Array:
+	var b := Node3D.new()
+	b.name = "Beacon"
+	b.position = Vector3(0, 1.05, 0.2)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.3, 0.5, 1.0)
+	for x: float in [-0.25, 0.25]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.3, 0.14, 0.2)
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = Vector3(x, 0, 0)
+		b.add_child(mi)
+	var light := OmniLight3D.new()
+	light.omni_range = 14.0
+	light.light_color = Color(0.3, 0.5, 1.0)
+	light.light_energy = 2.0
+	b.add_child(light)
+	v.add_child(b)
+	return [b, light]
+
+
+func show_pings(p: Dictionary) -> void:
+	for m in _ping_marks:
+		m.queue_free()
+	_ping_marks.clear()
+	for id in p:
+		var pos: Vector3 = p[id].pos
+		var col := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.5
+		cm.bottom_radius = 1.5
+		cm.height = 160.0
+		cm.cap_top = false
+		cm.cap_bottom = false
+		col.mesh = cm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.3, 0.2, 0.45)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		col.material_override = mat
+		col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		col.position = Vector3(pos.x, world.height_at(pos.x, pos.z) + 80.0, pos.z)
+		world_root.add_child(col)
+		_ping_marks.append(col)
+
+
+func _make_zone_wall() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = 96
+	cm.cap_top = false
+	cm.cap_bottom = false
+	mi.mesh = cm
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
+void fragment() {
+	float band = step(0.5, fract(UV.y * 60.0 + TIME * 0.3));
+	float fade = 1.0 - UV.y;
+	ALBEDO = vec3(1.0, 0.55, 0.2);
+	ALPHA = (0.10 + 0.12 * band) * smoothstep(0.0, 0.15, 1.0 - fade) ;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	return mi
+
+
+func _match_tick(_dt: float) -> void:
+	car.condition.fuel = car.tuning.fuel_capacity      # no fuel stops in a round
+	_send_tick += 1
+	if _send_tick % 2 == 0:
+		Net.send_car_state(car.make_snapshot())
+	# zone wall
+	if match_rules and match_rules.zone.kind != "map" and match_rules.phase != MatchRules.Phase.LOADING:
+		var r := match_rules.radius()
+		var c := match_rules.zone_centre()
+		_zone_wall.visible = true
+		_zone_wall.scale = Vector3(r, 300.0, r)
+		_zone_wall.position = Vector3(c.x, world.height_at(c.x, c.z) + 100.0, c.z)
+	# beacons flash blue / red
+	var flash := int(Time.get_ticks_msec() / 250) % 2 == 0
+	for id in _beacons:
+		var l: OmniLight3D = _beacons[id][1]
+		l.light_color = Color(0.3, 0.5, 1.0) if flash else Color(1.0, 0.25, 0.2)
+	for m in _ping_marks:
+		var mat := (m as MeshInstance3D).material_override as StandardMaterial3D
+		mat.albedo_color.a = maxf(0.0, mat.albedo_color.a - _dt * 0.05)
+
+
+func _on_session_ended(_reason: String) -> void:
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/menu.tscn")

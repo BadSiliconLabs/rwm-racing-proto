@@ -2,10 +2,14 @@
 
 ![Monolith on the magredi](screenshots/slice/05_magredi_monolith.png)
 
-An open-world driving game for desktop and Android, built with **Godot 4.5**. You are Orsetto, a
-small boxy '90s car, in a scaled-down, eerie Friuli Venezia Giulia: poplar grids, straight roads,
-gravel riverbeds, and monoliths and floating rocks nobody explains. There's no timer and nothing
-forcing you anywhere. You drive, upgrade the car and explore.
+A hide-and-seek / manhunt driving game for desktop and Android, built with **Godot 4.5**, set in a
+scaled-down, eerie Friuli Venezia Giulia: poplar grids, straight roads, gravel riverbeds, and
+monoliths and floating rocks nobody explains. Everyone drives Orsetto, a small boxy '90s car.
+
+- **Multiplayer (same Wi-Fi)**: one player hosts, the others join from the list. *Infection*
+  rounds: hiders get a head start, hunters bump them to catch them, the caught join the hunt. Play
+  on the whole map, in a zone around a comune, or in a shrinking zone.
+- **Sandbox**: drive the map on your own to learn it; find and fit upgrade parts, timed runs.
 
 Concept doc: https://claude.ai/artifact/SAfuRTZbA5KBtFJwW6nj1f · Deferred work: [docs/BACKLOG.md](docs/BACKLOG.md)
 
@@ -185,7 +189,8 @@ scripts/world/     slice_world (data + queries), terrain_streamer, landmarks,
                    time_weather, surfaces, world_query
 scripts/vehicle/   parts_catalog (upgrade parts as data)
 scripts/world/     part_caches (where upgrade parts lie in the world)
-scripts/game/      slice_game (main scene), run_manager (timed runs + ghosts), player_progress (save)
+scripts/game/      slice_game (the world), match_rules (hide and seek round), run_manager, player_progress
+scripts/net/       net (autoload: host / join / discovery / lobby / car snapshots)
 scripts/ui/        dashboard, garage_panel, touch_controls
 scripts/audio/     engine_audio, radio
 tools/             bake_slice.py (real data -> data/slice/), network, farmland, buildings, edits
@@ -206,6 +211,9 @@ godot --headless --path . -s res://tests/feel_test.gd     # handling metrics on 
 godot --headless --path . -s res://tests/upgrades_test.gd # parts: placement, pickup, effects, save file
 godot --headless --path . -s res://tests/runs_test.gd     # timed runs: several routes, best times, ghosts
 godot --headless --path . -s res://tests/strange_parts_test.gd # tree felling, flight, unlock all
+# multiplayer: two instances play a round
+godot --headless --path . -s res://tests/net_test.gd -- host &
+godot --headless --path . -s res://tests/net_test.gd -- client
 xvfb-run godot --path . -s res://tests/sky_test.gd -- /tmp/shots  # land on sky islands, fly to one
 xvfb-run godot --path . -s res://tests/editor_test.gd     # map editor: preview, move, erase, undo
 xvfb-run godot --path . -s res://tests/upgrade_shots.gd -- /tmp/shots   # car with parts, workshop, caches

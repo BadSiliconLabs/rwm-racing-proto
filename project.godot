@@ -5,13 +5,14 @@ config_version=5
 
 config/name="Orsetto"
 config/description="Arcade third-person vehicle controller prototype (desktop + Android)."
-run/main_scene="res://scenes/slice.tscn"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.5", "Mobile")
 config/icon="res://icon.svg"
 
 [autoload]
 
 InputSetup="*res://scripts/input/input_setup.gd"
+Net="*res://scripts/net/net.gd"
 
 [display]
 
